@@ -38,7 +38,8 @@ const rotuladoLibre = {
 };
 const acondLibre = {
   despacho: { is: null },
-  OR: [{ canastillaId: null }, { canastilla: { despacho: { is: null } } }],
+  traslado: { is: null },
+  OR: [{ canastillaId: null }, { canastilla: { despacho: { is: null }, traslado: { is: null } } }],
 };
 const despachoCerrado = { despacho: { canalDispatchOrder: { status: DispatchOrderStatus.facturado } } };
 const etiquetaDespachada = { OR: [despachoCerrado, { canastilla: despachoCerrado }] };

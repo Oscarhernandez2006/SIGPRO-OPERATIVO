@@ -153,19 +153,34 @@ export class ConditioningOrderService {
             },
           },
         },
+        // Re-acondicionamiento: la M.P. viene de una OC anterior; conserva su fecha de sacrificio.
+        acondEtiqueta: { select: { fechaSacrificio: true, conditioningOrder: { select: { ocNumber: true } } } },
+        acondCanastilla: {
+          select: {
+            numero: true,
+            conditioningOrder: { select: { ocNumber: true } },
+            etiquetas: { where: { deletedAt: null }, orderBy: { fechaSacrificio: 'asc' }, take: 1, select: { fechaSacrificio: true } },
+          },
+        },
       },
     });
     const ver = await vistaProductosCliente(this.prisma, clienteId, items.map((i) => i.productId));
     return items.map((i) => ({
       codigo: i.codigo,
-      tipo: i.canastilla ? ('canastilla' as const) : ('pieza' as const),
+      tipo: i.canastilla || i.acondCanastilla ? ('canastilla' as const) : ('pieza' as const),
       productId: i.productId,
       productoCodigo: ver(i.product).codigo,
       productoNombre: ver(i.product).nombre,
       unds: i.unds,
       netoKg: Number(i.netoKg),
       opNumber: i.etiqueta?.productionOrder.opNumber ?? i.canastilla?.productionOrder.opNumber ?? null,
-      sacrificio: i.etiqueta?.fechaSacrificio ?? i.canastilla?.etiquetas[0]?.fechaSacrificio ?? null,
+      ocOrigen: i.acondEtiqueta?.conditioningOrder.ocNumber ?? i.acondCanastilla?.conditioningOrder.ocNumber ?? null,
+      sacrificio:
+        i.etiqueta?.fechaSacrificio ??
+        i.canastilla?.etiquetas[0]?.fechaSacrificio ??
+        i.acondEtiqueta?.fechaSacrificio ??
+        i.acondCanastilla?.etiquetas[0]?.fechaSacrificio ??
+        null,
     }));
   }
 

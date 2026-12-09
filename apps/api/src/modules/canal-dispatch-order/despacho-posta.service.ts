@@ -174,7 +174,8 @@ export class DespachoPostaService {
           productId: true,
           conditioningOrder: { select: { clienteId: true, ocNumber: true } },
           despacho: dcSelect,
-          canastilla: { select: { numero: true, despacho: dcSelect } },
+          traslado: otSelect,
+          canastilla: { select: { numero: true, despacho: dcSelect, traslado: otSelect } },
           product: { select: { codigo: true, nombre: true } },
         },
       });
@@ -184,6 +185,10 @@ export class DespachoPostaService {
         throw new ConflictException(
           `El paquete #${e.pieza} va en la canastilla N.º ${e.canastilla.numero}, que ${ya(e.canastilla.despacho.canalDispatchOrder.dcNumber)}.`,
         );
+      }
+      if (e.traslado) throw new ConflictException(`El paquete #${e.pieza} ${enProceso(e.traslado.transferOrder.otNumber)}.`);
+      if (e.canastilla?.traslado) {
+        throw new ConflictException(`El paquete #${e.pieza} va en la canastilla N.º ${e.canastilla.numero}, que ${enProceso(e.canastilla.traslado.transferOrder.otNumber)}.`);
       }
       return {
         tipo: 'pieza' as const,
@@ -219,9 +224,10 @@ export class DespachoPostaService {
           taraKg: true,
           conditioningOrder: { select: { clienteId: true, ocNumber: true } },
           despacho: dcSelect,
+          traslado: otSelect,
           etiquetas: {
-            where: { deletedAt: null, despacho: { isNot: null } },
-            select: { pieza: true, despacho: dcSelect },
+            where: { deletedAt: null, OR: [{ traslado: { isNot: null } }, { despacho: { isNot: null } }] },
+            select: { pieza: true, traslado: otSelect, despacho: dcSelect },
             take: 1,
           },
         },
@@ -230,7 +236,9 @@ export class DespachoPostaService {
       if (!c.cerradaAt) throw new BadRequestException(`La canastilla N.º ${c.numero} aún no está cerrada.`);
       if (!c.unds) throw new BadRequestException(`La canastilla N.º ${c.numero} no tiene paquetes (fue eliminada).`);
       if (c.despacho) throw new ConflictException(`La canastilla ${ya(c.despacho.canalDispatchOrder.dcNumber)}.`);
+      if (c.traslado) throw new ConflictException(`La canastilla ${enProceso(c.traslado.transferOrder.otNumber)}.`);
       const paquete = c.etiquetas[0];
+      if (paquete?.traslado) throw new ConflictException(`El paquete #${paquete.pieza} de esta canastilla ${enProceso(paquete.traslado.transferOrder.otNumber)}.`);
       if (paquete?.despacho) {
         throw new ConflictException(
           `El paquete #${paquete.pieza} de esta canastilla ${ya(paquete.despacho.canalDispatchOrder.dcNumber)}.`,

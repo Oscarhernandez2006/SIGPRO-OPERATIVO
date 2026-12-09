@@ -282,9 +282,8 @@ export class TransferOrderService {
     const valor = normalizarCodigoBarras(codigo);
     const ya = (otNumber: number) => `ya est\u00e1 en la orden de traslado ${formatOT(otNumber)}`;
     const tipo = await tipoCodigoBarras(db, ctx.plantId, valor);
-    if (tipo === 'acondicionamiento' || tipo === 'acondCanastilla') {
-      throw new BadRequestException('Ese código es de una etiqueta de Acondicionamiento; no se traslada.');
-    }
+    if (tipo === 'acondCanastilla') return this.resolverCanastillaAcond(db, ctx, valor, ya);
+    if (tipo === 'acondicionamiento') return this.resolverPaqueteAcond(db, ctx, valor, ya);
 
     if (tipo === 'canastilla') {
       const c = await db.rotuladoCanastilla.findFirst({
@@ -327,6 +326,8 @@ export class TransferOrderService {
         tipo: 'canastilla' as const,
         etiquetaId: null,
         canastillaId: c.id,
+        acondEtiquetaId: null,
+        acondCanastillaId: null,
         codigo: valor,
         productId: c.productId,
         productoCodigo: product.codigo,
@@ -368,6 +369,91 @@ export class TransferOrderService {
       tipo: 'pieza' as const,
       etiquetaId: e.id,
       canastillaId: null,
+      acondEtiquetaId: null,
+      acondCanastillaId: null,
+      codigo: valor,
+      productId: e.productId,
+      productoCodigo: e.product.codigo,
+      productoNombre: e.product.nombre,
+      pieza: e.pieza,
+      canastillaNumero: e.canastilla?.numero ?? null,
+      unds: 1,
+      netoEtiquetaKg: Number(e.netoKg),
+    };
+  }
+
+  /**
+   * Re-acondicionamiento: una canastilla cerrada de Acondicionamiento vuelve a proceso. Mismas
+   * reglas que la de Rotulado: cerrada, con paquetes, sin despachar ni trasladar.
+   */
+  private async resolverCanastillaAcond(db: Db, ctx: AuthContext, valor: string, ya: (otNumber: number) => string) {
+    const c = await db.acondicionamientoCanastilla.findFirst({
+      where: { codigo: valor, plantId: ctx.plantId },
+      select: {
+        id: true,
+        numero: true,
+        cerradaAt: true,
+        productId: true,
+        unds: true,
+        netoKg: true,
+        traslado: trasladoSelect,
+        despacho: despachoSelect,
+        etiquetas: { where: { deletedAt: null, traslado: { isNot: null } }, select: { pieza: true, traslado: trasladoSelect }, take: 1 },
+        _count: { select: { etiquetas: { where: { deletedAt: null, despacho: { isNot: null } } } } },
+      },
+    });
+    if (!c) throw new NotFoundException(`No se encontró la canastilla ${valor}.`);
+    if (!c.cerradaAt) throw new BadRequestException(`La canastilla N.º ${c.numero} (acondicionamiento) aún no está cerrada.`);
+    if (!c.unds) throw new BadRequestException(`La canastilla N.º ${c.numero} no tiene paquetes (fue eliminada).`);
+    if (c.despacho) throw new ConflictException(`La canastilla ${despachada(c.despacho.canalDispatchOrder.dcNumber)}.`);
+    if (c._count.etiquetas > 0) throw new ConflictException('Un paquete de esta canastilla ya fue despachado.');
+    if (c.traslado) throw new ConflictException(`La canastilla ${ya(c.traslado.transferOrder.otNumber)}.`);
+    const pieza = c.etiquetas[0];
+    if (pieza?.traslado) throw new ConflictException(`El paquete #${pieza.pieza} de esta canastilla ${ya(pieza.traslado.transferOrder.otNumber)}.`);
+    const product = await db.product.findUniqueOrThrow({ where: { id: c.productId }, select: { codigo: true, nombre: true } });
+    return {
+      tipo: 'canastilla' as const,
+      etiquetaId: null,
+      canastillaId: null,
+      acondEtiquetaId: null,
+      acondCanastillaId: c.id,
+      codigo: valor,
+      productId: c.productId,
+      productoCodigo: product.codigo,
+      productoNombre: product.nombre,
+      pieza: null,
+      canastillaNumero: c.numero,
+      unds: c.unds ?? 0,
+      netoEtiquetaKg: Number(c.netoKg ?? 0),
+    };
+  }
+
+  /** Re-acondicionamiento: un paquete de Acondicionamiento vuelve a proceso. */
+  private async resolverPaqueteAcond(db: Db, ctx: AuthContext, valor: string, ya: (otNumber: number) => string) {
+    const e = await db.acondicionamientoEtiqueta.findFirst({
+      where: { codigo: valor, plantId: ctx.plantId, deletedAt: null },
+      select: {
+        id: true,
+        pieza: true,
+        netoKg: true,
+        productId: true,
+        traslado: trasladoSelect,
+        despacho: despachoSelect,
+        canastilla: { select: { numero: true, traslado: trasladoSelect, despacho: despachoSelect } },
+        product: { select: { codigo: true, nombre: true } },
+      },
+    });
+    if (!e) throw new NotFoundException(`No se encontró la etiqueta ${valor} (o fue borrada).`);
+    if (e.despacho) throw new ConflictException(`El paquete #${e.pieza} ${despachada(e.despacho.canalDispatchOrder.dcNumber)}.`);
+    if (e.canastilla?.despacho) throw new ConflictException(`El paquete #${e.pieza} va en la canastilla N.º ${e.canastilla.numero}, que ${despachada(e.canastilla.despacho.canalDispatchOrder.dcNumber)}.`);
+    if (e.traslado) throw new ConflictException(`El paquete #${e.pieza} ${ya(e.traslado.transferOrder.otNumber)}.`);
+    if (e.canastilla?.traslado) throw new ConflictException(`El paquete #${e.pieza} va en la canastilla N.º ${e.canastilla.numero}, que ${ya(e.canastilla.traslado.transferOrder.otNumber)}.`);
+    return {
+      tipo: 'pieza' as const,
+      etiquetaId: null,
+      canastillaId: null,
+      acondEtiquetaId: e.id,
+      acondCanastillaId: null,
       codigo: valor,
       productId: e.productId,
       productoCodigo: e.product.codigo,
@@ -436,6 +522,8 @@ export class TransferOrderService {
                   transferOrderId: ot.id,
                   etiquetaId: info.etiquetaId,
                   canastillaId: info.canastillaId,
+                  acondEtiquetaId: info.acondEtiquetaId,
+                  acondCanastillaId: info.acondCanastillaId,
                   codigo: info.codigo,
                   productId: info.productId,
                   unds: info.unds,
@@ -518,6 +606,8 @@ const itemSelect = {
   id: true,
   codigo: true,
   etiquetaId: true,
+  acondEtiquetaId: true,
+  acondCanastillaId: true,
   unds: true,
   pesoKg: true,
   taraKg: true,
@@ -530,7 +620,9 @@ const itemSelect = {
 const itemDto = (i: Prisma.TransferOrderItemGetPayload<{ select: typeof itemSelect }>) => ({
   id: i.id,
   codigo: i.codigo,
-  tipo: i.etiquetaId ? ('pieza' as const) : ('canastilla' as const),
+  tipo: i.etiquetaId || i.acondEtiquetaId ? ('pieza' as const) : ('canastilla' as const),
+  /** Producto que ya venía de un acondicionamiento (vuelve a proceso). */
+  reacondicionado: !!(i.acondEtiquetaId || i.acondCanastillaId),
   productoCodigo: i.product.codigo,
   productoNombre: i.product.nombre,
   unds: i.unds,
