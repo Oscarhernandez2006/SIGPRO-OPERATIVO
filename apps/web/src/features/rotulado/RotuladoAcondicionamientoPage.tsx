@@ -5,7 +5,7 @@ import { Input } from '@/components/ui/input';
 import { usePermiso } from '@/lib/permisos';
 import { cn } from '@/lib/utils';
 import { useTiendas, type Tienda } from '../clientes/api';
-import type { ProductoAsignado } from '../conservacion/api';
+import { nombreCliente, type ProductoAsignado } from '../conservacion/api';
 import { formatOT } from '../registrar/orden-traslado-api';
 import {
   formatOC,
@@ -305,7 +305,7 @@ export function RotuladoAcondicionamientoPage() {
               <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
                 {formatOT(orden.transferOrder.otNumber)} · Proceso {fechaDe(orden.processDate)}
                 <ProcesoChip proceso={orden.proceso} />
-                {producto && tab === 'rotular' && <b className="text-foreground">{producto.nombre}</b>}
+                {producto && tab === 'rotular' && <b className="text-foreground">{nombreCliente(producto)}</b>}
               </div>
             </div>
           </>

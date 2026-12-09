@@ -18,7 +18,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { usePermiso } from '@/lib/permisos';
 import { cn } from '@/lib/utils';
-import { useProductosCliente, type ProductoAsignado } from '../conservacion/api';
+import { nombreCliente, useProductosCliente, type ProductoAsignado } from '../conservacion/api';
 import { useDevice } from '../device/device-context';
 import { formatOD } from '../registrar/orden-despacho-api';
 import {
@@ -195,7 +195,7 @@ export function ProductosLista({
                   )}
                 >
                   <span className="flex w-full items-start justify-between gap-2">
-                    <span>{p.nombre}</span>
+                    <span>{nombreCliente(p)}</span>
                     {a?.completo && <Check className="size-4 shrink-0" />}
                   </span>
                   <span className={cn('text-xs font-normal tabular-nums', seleccionado?.id === p.id ? 'text-primary-foreground/80' : 'text-muted-foreground')}>
@@ -448,7 +448,7 @@ export function RotuladoDespostePage() {
                 {producto && tab === 'rotular' && (
                   <>
                     {' · '}
-                    <b className="text-foreground">{producto.nombre}</b>
+                    <b className="text-foreground">{nombreCliente(producto)}</b>
                   </>
                 )}
               </div>
