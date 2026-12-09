@@ -733,7 +733,7 @@ export function EmbalajeDesposte({
             value={bodegaSel}
             onChange={setBodegaId}
             retoma={{ activo: retoma, onChange: setRetoma }}
-            className="max-w-md"
+            className="max-w-lg"
           />
         </div>
 

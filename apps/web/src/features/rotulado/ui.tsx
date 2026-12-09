@@ -100,19 +100,46 @@ export function SelectBodega({
   retoma?: { activo: boolean; onChange: (activo: boolean) => void };
 }) {
   const bodegaRetoma = useBodegaRetoma(!!retoma?.activo);
+  const campo = retoma?.activo ? (
+    <div className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-lg border border-red-300 bg-red-50 px-3 text-sm font-semibold uppercase text-red-900">
+      <span className="truncate">{bodegaRetoma.isLoading ? <LoaderCircle className="size-4 animate-spin" /> : bodegaRetoma.data ? `${bodegaRetoma.data.code} - ${bodegaRetoma.data.nombre}` : 'Bodega de retoma (17 - Agropecuaria)'}</span>
+    </div>
+  ) : cargando ? (
+    <LoaderCircle className="size-5 animate-spin text-muted-foreground" />
+  ) : !bodegas.length ? (
+    <p className="text-sm text-muted-foreground">El cliente no tiene bodegas activas (Administrativo → Clientes → Bodegas).</p>
+  ) : (
+    <div className="relative min-w-0 flex-1">
+      <select
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        aria-label="Bodega"
+        className="h-10 w-full appearance-none rounded-lg border border-border bg-card pl-3 pr-9 text-sm font-semibold uppercase outline-none transition-colors focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/20"
+      >
+        {bodegas.map((b) => (
+          <option key={b.id} value={b.id}>
+            {b.code} - {b.nombre}
+          </option>
+        ))}
+      </select>
+      <ChevronDown className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+    </div>
+  );
   return (
     <div className={cn('flex min-w-0 flex-col gap-1', className)}>
-      <div className="flex items-center justify-between gap-3">
-        <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Bodega</span>
+      <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Bodega</span>
+      {/* El interruptor RETOMA va en la misma fila, a la derecha de la bodega. */}
+      <div className="flex items-center gap-2">
+        {campo}
         {retoma && (
           <button
             type="button"
             role="switch"
             aria-checked={retoma.activo}
             onClick={() => retoma.onChange(!retoma.activo)}
-            title={retoma.activo ? 'RETOMA activa: todo va a la bodega de retoma de Agropecuaria (17). Toca para volver a la bodega del cliente.' : 'Activar RETOMA: lo etiquetado va a la bodega de retoma de Agropecuaria (17) sin cambiar la orden ni el informe.'}
+            title={retoma.activo ? 'RETOMA activa: todo va a la bodega de retoma de Agropecuaria (17) y la etiqueta sale como de Agropecuaria. Toca para volver a la bodega del cliente.' : 'Activar RETOMA: lo etiquetado va a la bodega de retoma de Agropecuaria (17) y la etiqueta sale como de Agropecuaria, sin cambiar la orden ni el informe.'}
             className={cn(
-              'inline-flex h-8 items-center gap-2 rounded-full border px-1 pr-3 text-xs font-bold uppercase tracking-wide transition-colors',
+              'inline-flex h-10 shrink-0 items-center gap-2 rounded-lg border px-1.5 pr-3 text-xs font-bold uppercase tracking-wide transition-colors',
               retoma.activo ? 'border-red-600 bg-red-600 text-white' : 'border-border bg-card text-muted-foreground hover:border-red-300 hover:text-red-700',
             )}
           >
@@ -123,38 +150,9 @@ export function SelectBodega({
           </button>
         )}
       </div>
-      {retoma?.activo ? (
-        <div className="flex h-10 items-center gap-2 rounded-lg border border-red-300 bg-red-50 px-3 text-sm font-semibold uppercase text-red-900">
-          {bodegaRetoma.isLoading ? <LoaderCircle className="size-4 animate-spin" /> : bodegaRetoma.data ? `${bodegaRetoma.data.code} - ${bodegaRetoma.data.nombre}` : 'Bodega de retoma (17 - Agropecuaria)'}
-          <span className="ml-auto text-[11px] font-bold tracking-wide">RETOMA</span>
-        </div>
-      ) : cargando ? (
-        <LoaderCircle className="size-5 animate-spin text-muted-foreground" />
-      ) : !bodegas.length ? (
-        <p className="text-sm text-muted-foreground">
-          El cliente no tiene bodegas activas (Administrativo → Clientes → Bodegas).
-        </p>
-      ) : (
-        <div className="relative">
-          <select
-            value={value}
-            onChange={(e) => onChange(e.target.value)}
-            aria-label="Bodega"
-            className="h-10 w-full appearance-none rounded-lg border border-border bg-card pl-3 pr-9 text-sm font-semibold uppercase outline-none transition-colors focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/20"
-          >
-            {bodegas.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.code} - {b.nombre}
-              </option>
-            ))}
-          </select>
-          <ChevronDown className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-        </div>
-      )}
     </div>
   );
 }
-
 /** Aviso cuando el equipo no tiene número de estación: el servidor no deja etiquetar sin él. */
 export function AvisoSinEstacion({ hostname }: { hostname: string | null }) {
   return (
