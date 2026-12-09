@@ -111,6 +111,8 @@ export interface EtiquetaAcond {
   tiendaId: string;
   tiendaCodigo: string;
   tiendaNombre: string;
+  /** Hecha con RETOMA: se imprime como de Agropecuaria (su tienda y su vista del producto). */
+  retoma?: boolean;
   taraKg: number;
   brutoKg: number;
   netoKg: number;
@@ -141,6 +143,8 @@ export interface CanastillaAcond {
   tiendaId: string;
   tiendaCodigo: string;
   tiendaNombre: string;
+  /** Hecha con RETOMA: se imprime como de Agropecuaria (su tienda y su vista del producto). */
+  retoma?: boolean;
   unds: number;
   netoKg: number;
   /** Tara con que se pesaron sus paquetes. */

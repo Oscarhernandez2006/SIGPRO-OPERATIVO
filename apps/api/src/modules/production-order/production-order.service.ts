@@ -10,7 +10,7 @@ import { verificarPinSupervisor } from '../../common/auth/supervisor-pin';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { AuthContext } from '../../common/auth/auth-context';
 import { agruparCanales, piezaRecibida } from '../../common/canales-traslado';
-import { vistaProductosCliente } from '../../common/producto-cliente';
+import { vistaEtiquetas } from '../../common/etiqueta-vista';
 import { bodegaRetoma } from '../../common/bodega-retoma';
 import { abiertaDeEstacion, estacionDe, validarDuenoCanastilla } from '../../common/canastilla-estacion';
 import {
@@ -53,6 +53,7 @@ const etiquetaSelect = {
   fechaVencimiento: true,
   ref: true,
   sobrante: true,
+  retoma: true,
   diseno: true,
   createdAt: true,
   tienda: { select: { id: true, codigo: true, nombre: true } },
@@ -78,6 +79,8 @@ const etiquetaDto = (e: EtiquetaRow) => ({
   fechaVencimiento: e.fechaVencimiento ? dia(e.fechaVencimiento) : null,
   ref: e.ref,
   sobrante: e.sobrante,
+  /** Hecha con RETOMA: se imprime como de Agropecuaria y su inventario está en la bodega 17. */
+  retoma: e.retoma,
   tiendaId: e.tienda.id,
   tiendaCodigo: e.tienda.codigo,
   tiendaNombre: e.tienda.nombre,
@@ -106,6 +109,7 @@ const canastillaSelect = {
       netoKg: true,
       taraKg: true,
       sobrante: true,
+      retoma: true,
       empaque: true,
       conservacion: true,
       temperatura: true,
@@ -142,6 +146,8 @@ const canastillaDto = (c: CanastillaRow) => {
     diseno: c.diseno,
     /** Estación dueña (null = anterior al embalaje por estación). */
     estacion: c.estacion,
+    /** Canastilla hecha con RETOMA (sus piezas): se imprime como de Agropecuaria. */
+    retoma: !!ultima?.retoma,
     datos: ultima
       ? {
           empaque: ultima.empaque,
@@ -715,8 +721,10 @@ export class ProductionOrderService {
         where: { id: c.productId },
         select: { id: true, codigo: true, nombre: true },
       });
-      const ver = await vistaProductosCliente(this.prisma, c.productionOrder.clienteId, [product.id]);
-      const vista = ver(product);
+      // En RETOMA la etiqueta sale como de Agropecuaria (su tienda y su vista del producto).
+      const vistas = await vistaEtiquetas(this.prisma, c.productionOrder.clienteId, [product.id], dto.retoma);
+      const vista = vistas.producto(product, dto.retoma);
+      const tienda = vistas.tienda({ codigo: dto.tiendaCodigo, nombre: dto.tiendaNombre }, dto.retoma);
       return {
         tipo: 'canastilla' as const,
         codigo: dto.codigo,
@@ -726,8 +734,9 @@ export class ProductionOrderService {
         productoCodigo: vista.codigo,
         productoNombre: vista.nombre,
         canastillaNumero: dto.numero,
-        tiendaCodigo: dto.tiendaCodigo,
-        tiendaNombre: dto.tiendaNombre,
+        tiendaCodigo: tienda.codigo,
+        tiendaNombre: tienda.nombre,
+        retoma: dto.retoma,
         piezas: dto.unds,
         brutoKg: dto.brutoKg ?? 0,
         taraKg: dto.taraKg ?? 0,
@@ -747,7 +756,9 @@ export class ProductionOrderService {
     });
     if (!e) throw new NotFoundException('No se encontró la etiqueta (o fue borrada).');
     const d = etiquetaDto(e);
-    const vista = (await vistaProductosCliente(this.prisma, e.productionOrder.clienteId, [e.product.id]))(e.product);
+    const vistas = await vistaEtiquetas(this.prisma, e.productionOrder.clienteId, [e.product.id], d.retoma);
+    const vista = vistas.producto(e.product, d.retoma);
+    const tienda = vistas.tienda(e.tienda, d.retoma);
     return {
       tipo: 'pieza' as const,
       codigo: d.codigo,
@@ -757,8 +768,9 @@ export class ProductionOrderService {
       productoCodigo: vista.codigo,
       productoNombre: vista.nombre,
       canastillaNumero: d.canastillaNumero,
-      tiendaCodigo: d.tiendaCodigo,
-      tiendaNombre: d.tiendaNombre,
+      tiendaCodigo: tienda.codigo,
+      tiendaNombre: tienda.nombre,
+      retoma: d.retoma,
       piezas: d.pieza,
       brutoKg: d.brutoKg,
       taraKg: d.taraKg,
@@ -801,11 +813,13 @@ export class ProductionOrderService {
         },
       },
     });
-    const ver = await vistaProductosCliente(this.prisma, orden?.clienteId, rows.map((e) => e.product.id));
+    const vistas = await vistaEtiquetas(this.prisma, orden?.clienteId, rows.map((e) => e.product.id), rows.some((e) => e.retoma));
     return rows.map((e) => ({
       ...etiquetaDto(e),
-      productoCodigo: ver(e.product).codigo,
-      productoNombre: ver(e.product).nombre,
+      tiendaCodigo: vistas.tienda(e.tienda, e.retoma).codigo,
+      tiendaNombre: vistas.tienda(e.tienda, e.retoma).nombre,
+      productoCodigo: vistas.producto(e.product, e.retoma).codigo,
+      productoNombre: vistas.producto(e.product, e.retoma).nombre,
       bodega: e.bodega ? `${e.bodega.code} - ${e.bodega.nombre}` : null,
       procesadoPara: e.procesadoPara,
       impresa: e.impresa,

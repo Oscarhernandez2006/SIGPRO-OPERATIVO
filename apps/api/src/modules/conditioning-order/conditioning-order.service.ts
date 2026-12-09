@@ -9,7 +9,10 @@ import { DispatchOrderStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { normalizarCodigoBarras, siguienteCodigoOrden } from '../../common/codigo-barras';
 import { abiertaDeEstacion, estacionDe, validarDuenoCanastilla } from '../../common/canastilla-estacion';
-import { vistaGlobal, vistaProductosCliente, type VistaCliente } from '../../common/producto-cliente';
+import { vistaGlobal, vistaProductosCliente } from '../../common/producto-cliente';
+import { vistaEtiquetas, type VistaEtiquetas } from '../../common/etiqueta-vista';
+
+const VISTA_GLOBAL: VistaEtiquetas = { producto: (p) => vistaGlobal(p), tienda: (t) => ({ codigo: t.codigo, nombre: t.nombre }) };
 import { bodegaRetoma } from '../../common/bodega-retoma';
 import type { AuthContext } from '../../common/auth/auth-context';
 import {
@@ -267,8 +270,8 @@ export class ConditioningOrderService {
       orderBy: { createdAt: 'desc' },
       select: etiquetaSelect,
     });
-    const ver = await vistaProductosCliente(this.prisma, oc.clienteId, rows.map((r) => r.product.id));
-    return rows.map((r) => etiquetaDto(r, ver));
+    const vistas = await vistaEtiquetas(this.prisma, oc.clienteId, rows.map((r) => r.product.id), rows.some((r) => r.retoma));
+    return rows.map((r) => etiquetaDto(r, vistas));
   }
 
   /** Etiqueta el producto nuevo: el servidor asigna la pieza y el código de barras. */
@@ -357,7 +360,7 @@ export class ConditioningOrderService {
           select: etiquetaSelect,
         });
       });
-      return etiquetaDto(creada, await vistaProductosCliente(this.prisma, oc.clienteId, [creada.product.id]));
+      return etiquetaDto(creada, await vistaEtiquetas(this.prisma, oc.clienteId, [creada.product.id], creada.retoma));
     } catch (err) {
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
         throw new ConflictException('La etiqueta ya está registrada; intenta de nuevo.');
@@ -657,16 +660,16 @@ export class ConditioningOrderService {
     let base: ReturnType<typeof etiquetaDto> & { canastilla: { numero: number; unds: number } | null };
     let orden: Prisma.ConditioningOrderGetPayload<typeof ordenSelect>;
     if (e) {
-      const ver = await vistaProductosCliente(this.prisma, e.conditioningOrder.clienteId, [e.product.id]);
-      base = { ...etiquetaDto(e, ver), canastilla: null };
+      const vistas = await vistaEtiquetas(this.prisma, e.conditioningOrder.clienteId, [e.product.id], e.retoma);
+      base = { ...etiquetaDto(e, vistas), canastilla: null };
       orden = e.conditioningOrder;
     } else if (c) {
       if (!c.cerradaAt) throw new BadRequestException(`La canastilla N.º ${c.numero} aún no está cerrada.`);
       if (!c.etiquetas[0]) throw new BadRequestException(`La canastilla N.º ${c.numero} no tiene paquetes.`);
       const unds = c.unds ?? 0;
-      const ver = await vistaProductosCliente(this.prisma, c.conditioningOrder.clienteId, [c.etiquetas[0].product.id]);
+      const vistas = await vistaEtiquetas(this.prisma, c.conditioningOrder.clienteId, [c.etiquetas[0].product.id], c.etiquetas[0].retoma);
       base = {
-        ...etiquetaDto(c.etiquetas[0], ver),
+        ...etiquetaDto(c.etiquetas[0], vistas),
         id: c.id,
         codigo: c.codigo,
         pieza: unds,
@@ -784,6 +787,7 @@ const etiquetaSelect = {
   ref: true,
   procesadoPara: true,
   impresa: true,
+  retoma: true,
   estacion: true,
   diseno: true,
   createdAt: true,
@@ -796,17 +800,19 @@ const etiquetaSelect = {
 
 const etiquetaDto = (
   e: Prisma.AcondicionamientoEtiquetaGetPayload<{ select: typeof etiquetaSelect }>,
-  ver: VistaCliente = vistaGlobal,
+  vistas: VistaEtiquetas = VISTA_GLOBAL,
 ) => ({
   id: e.id,
   pieza: e.pieza,
   codigo: e.codigo,
   productId: e.product.id,
-  productoCodigo: ver(e.product).codigo,
-  productoNombre: ver(e.product).nombre,
+  // En RETOMA la etiqueta sale como de Agropecuaria (su tienda y su vista del producto).
+  productoCodigo: vistas.producto(e.product, e.retoma).codigo,
+  productoNombre: vistas.producto(e.product, e.retoma).nombre,
+  retoma: e.retoma,
   tiendaId: e.tienda.id,
-  tiendaCodigo: e.tienda.codigo,
-  tiendaNombre: e.tienda.nombre,
+  tiendaCodigo: vistas.tienda(e.tienda, e.retoma).codigo,
+  tiendaNombre: vistas.tienda(e.tienda, e.retoma).nombre,
   taraKg: Number(e.taraKg),
   brutoKg: Number(e.brutoKg),
   netoKg: Number(e.netoKg),

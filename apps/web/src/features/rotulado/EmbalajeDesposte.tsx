@@ -11,7 +11,7 @@ import { printRaw } from '@/lib/device';
 import { usePermiso } from '@/lib/permisos';
 import { cn, plantToday as today, soloDecimal } from '@/lib/utils';
 import { useBodegas } from '../clientes/api';
-import { codigoCliente, nombreCliente, type ProductoAsignado } from '../conservacion/api';
+import { codigoCliente, nombreCliente, useProductosCliente, type ProductoAsignado } from '../conservacion/api';
 import { useItemsDespacho } from '../canal-fria/api';
 import { useAuth } from '../auth/auth-context';
 import { useDevice } from '../device/device-context';
@@ -31,7 +31,7 @@ import {
   type OrdenProduccion,
 } from '../registrar/orden-produccion-api';
 import { formatPieza, generarEtiquetaDesposteZpl, obtenerLogoEtiquetaZpl } from './etiqueta-desposte-zpl';
-import { AvisoSinEstacion, FieldBox, SelectBodega, SIN_IMPRESORA, useImpresoraEtiquetas } from './ui';
+import { AvisoSinEstacion, FieldBox, SelectBodega, SIN_IMPRESORA, useBodegaRetoma, useImpresoraEtiquetas } from './ui';
 
 type Conservacion = 'refrigerado' | 'congelado';
 
@@ -210,8 +210,21 @@ export function EmbalajeDesposte({
     return fechas[0] ?? null;
   }, [orden.fechaSacrificio, itemsOd.data]);
 
-  const dias = conservacion === 'refrigerado' ? producto.refrigeradoDias : producto.congeladoDias;
-  const temp = conservacion === 'refrigerado' ? producto.refrigeradoTemp : producto.congeladoTemp;
+  // RETOMA: la etiqueta sale como si se despostara para Agropecuaria: su tienda principal y su
+  // vista del producto (PLU/nombre y conservación). La orden y el informe siguen siendo del cliente.
+  const retomaInfo = useBodegaRetoma(true);
+  const productosRetoma = useProductosCliente(retomaInfo.data?.clienteId ?? '');
+  const productoRetoma = useMemo<ProductoAsignado>(
+    () => productosRetoma.data?.find((p) => p.id === producto.id) ?? { ...producto, plu: null, refPluSku: null },
+    [productosRetoma.data, producto],
+  );
+  const vistaDe = (esRetoma: boolean | undefined) => (esRetoma ? productoRetoma : producto);
+  const tiendaDe = (esRetoma: boolean | undefined, codigo: string, nombre?: string | null) =>
+    esRetoma && retomaInfo.data?.tienda ? { codigo: retomaInfo.data.tienda.codigo, nombre: retomaInfo.data.tienda.nombre } : { codigo, nombre: nombre ?? undefined };
+  const productoVista = vistaDe(retoma);
+
+  const dias = conservacion === 'refrigerado' ? productoVista.refrigeradoDias : productoVista.congeladoDias;
+  const temp = conservacion === 'refrigerado' ? productoVista.refrigeradoTemp : productoVista.congeladoTemp;
   const vencimiento = sumarDias(empaque, dias);
 
   const taraKg = Number(tara.replace(',', '.')) || 0;
@@ -278,11 +291,11 @@ export function EmbalajeDesposte({
     try {
       const logo = await obtenerLogoEtiquetaZpl();
       const resultado = await printRaw(impresora, generarEtiquetaDesposteZpl({
-        tienda: c.tiendaCodigo,
-        tiendaNombre: c.tiendaNombre,
+        tienda: tiendaDe(c.retoma, c.tiendaCodigo, c.tiendaNombre).codigo,
+        tiendaNombre: tiendaDe(c.retoma, c.tiendaCodigo, c.tiendaNombre).nombre,
         lote: formatOP(orden.opNumber),
-        productoCodigo: codigoCliente(producto),
-        productoNombre: nombreCliente(producto),
+        productoCodigo: codigoCliente(vistaDe(c.retoma)),
+        productoNombre: nombreCliente(vistaDe(c.retoma)),
         empaque: c.datos.empaque,
         pieza: c.unds,
         netoKg: c.netoKg,
@@ -340,11 +353,11 @@ export function EmbalajeDesposte({
     try {
       const logo = await obtenerLogoEtiquetaZpl();
       const resultado = await printRaw(impresora, generarEtiquetaDesposteZpl({
-        tienda: e.tiendaCodigo,
-        tiendaNombre: e.tiendaNombre,
+        tienda: tiendaDe(e.retoma, e.tiendaCodigo, e.tiendaNombre).codigo,
+        tiendaNombre: tiendaDe(e.retoma, e.tiendaCodigo, e.tiendaNombre).nombre,
         lote: formatOP(orden.opNumber),
-        productoCodigo: codigoCliente(producto),
-        productoNombre: nombreCliente(producto),
+        productoCodigo: codigoCliente(vistaDe(e.retoma)),
+        productoNombre: nombreCliente(vistaDe(e.retoma)),
         empaque: e.empaque,
         pieza: e.pieza,
         netoKg: e.netoKg,
@@ -482,11 +495,11 @@ export function EmbalajeDesposte({
       if (imprimir && alVacio && !caja) {
         const logo = await obtenerLogoEtiquetaZpl();
         const resultado = await printRaw(impresora, generarEtiquetaDesposteZpl({
-          tienda: tiendaCodigo,
-          tiendaNombre: estado?.tiendas.find((t) => t.tiendaId === tiendaId)?.nombre,
+          tienda: tiendaDe(retoma, tiendaCodigo).codigo,
+          tiendaNombre: tiendaDe(retoma, tiendaCodigo, estado?.tiendas.find((t) => t.tiendaId === tiendaId)?.nombre).nombre,
           lote: formatOP(orden.opNumber),
-          productoCodigo: codigoCliente(producto),
-          productoNombre: nombreCliente(producto),
+          productoCodigo: codigoCliente(productoVista),
+          productoNombre: nombreCliente(productoVista),
           empaque: alVacio ? 'AL VACIO' : 'A GRANEL',
           pieza,
           netoKg,
@@ -590,7 +603,7 @@ export function EmbalajeDesposte({
             <div className="min-w-0">
               <div className="truncate text-xl font-bold uppercase">{producto.nombre}</div>
               <div className="text-sm text-muted-foreground">
-                {producto.plu ? 'PLU' : 'Código'} <span className="tabular-nums">{codigoCliente(producto)}</span> · Lote{' '}
+                {productoVista.plu ? 'PLU' : 'Código'} <span className="tabular-nums">{codigoCliente(productoVista)}</span>{retoma && <span className="ml-2 rounded bg-red-600 px-1.5 py-0.5 text-[10px] font-bold text-white">RETOMA · {retomaInfo.data?.tienda ? ` · ${retomaInfo.data.tienda.nombre}` : 'AGROPECUARIA'}</span>} · Lote{' '}
                 <span className="tabular-nums">{formatOP(orden.opNumber)}</span>
               </div>
             </div>

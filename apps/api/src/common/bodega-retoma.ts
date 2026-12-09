@@ -10,9 +10,9 @@ import type { Prisma, PrismaClient } from '@prisma/client';
 export const RETOMA_CLIENTE = 'AGROPECUARIA SANTACRUZ';
 export const RETOMA_BODEGA_CODE = 17;
 
-type Db = Pick<PrismaClient | Prisma.TransactionClient, 'bodega'>;
+type Db = Pick<PrismaClient | Prisma.TransactionClient, 'bodega' | 'clienteTienda' | 'cliente'>;
 
-export async function bodegaRetoma(db: Db) {
+export async function bodegaRetoma(db: Pick<Db, 'bodega'>) {
   const b = await db.bodega.findFirst({
     where: { code: RETOMA_BODEGA_CODE, cliente: { concepto: RETOMA_CLIENTE } },
     select: { id: true, code: true, nombre: true, active: true, cliente: { select: { id: true, concepto: true } } },
@@ -22,4 +22,24 @@ export async function bodegaRetoma(db: Db) {
   }
   if (!b.active) throw new BadRequestException(`La bodega de retoma ${b.code} - ${b.nombre} está inactiva.`);
   return b;
+}
+
+/**
+ * Datos con que se imprime una etiqueta en RETOMA: la etiqueta sale como si se despostara para
+ * Agropecuaria (su tienda principal y su vista del producto), aunque la orden sea de otro cliente.
+ */
+export async function datosRetoma(db: Db) {
+  const bodega = await bodegaRetoma(db);
+  const tienda = await db.clienteTienda.findFirst({
+    where: { clienteId: bodega.cliente.id, active: true },
+    orderBy: { codigo: 'asc' },
+    select: { id: true, codigo: true, nombre: true },
+  });
+  return { bodega, clienteId: bodega.cliente.id, cliente: bodega.cliente.concepto, tienda };
+}
+
+/** Id del cliente de retoma (Agropecuaria) o null si no existe; para resolver vistas de etiquetas en retoma. */
+export async function clienteRetomaId(db: Pick<Db, 'cliente'>) {
+  const c = await db.cliente.findUnique({ where: { concepto: RETOMA_CLIENTE }, select: { id: true } });
+  return c?.id ?? null;
 }

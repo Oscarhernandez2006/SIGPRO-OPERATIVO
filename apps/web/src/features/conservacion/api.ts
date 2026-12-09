@@ -58,6 +58,7 @@ export function useProductosCliente(clienteId: string) {
           `/conservacion/clientes/${clienteId}/productos`,
         )
       ).data,
+    enabled: !!clienteId,
   });
 }
 

@@ -122,6 +122,8 @@ export interface EtiquetaRotulado {
   tiendaId: string;
   tiendaCodigo: string;
   tiendaNombre: string;
+  /** Hecha con RETOMA: se imprime como de Agropecuaria (su tienda y su vista del producto). */
+  retoma?: boolean;
   canastillaNumero: number | null;
   canastillaCerrada: boolean;
   /** Diseño con que se imprimió la etiqueta (1 = anterior). */
@@ -161,6 +163,8 @@ export interface CanastillaRotulado {
   tiendaId: string;
   tiendaCodigo: string;
   tiendaNombre: string;
+  /** Hecha con RETOMA: se imprime como de Agropecuaria (su tienda y su vista del producto). */
+  retoma?: boolean;
   unds: number;
   sobrantes: number;
   netoKg: number;

@@ -59,11 +59,21 @@ export function FieldBox({
   );
 }
 
+export interface BodegaRetoma {
+  id: string;
+  code: number;
+  nombre: string;
+  cliente: string;
+  clienteId: string;
+  /** Tienda principal de Agropecuaria: con RETOMA la etiqueta sale a su nombre. */
+  tienda: { id: string; codigo: string; nombre: string } | null;
+}
+
 /** Bodega de RETOMA (17 de Agropecuaria): a donde va todo lo etiquetado con el interruptor activo. */
 export function useBodegaRetoma(activo: boolean) {
   return useQuery({
     queryKey: ['clientes', 'bodegas', 'retoma'],
-    queryFn: async () => (await api.get<{ id: string; code: number; nombre: string; cliente: string }>('/clientes/bodegas/retoma')).data,
+    queryFn: async () => (await api.get<BodegaRetoma>('/clientes/bodegas/retoma')).data,
     enabled: activo,
     staleTime: 5 * 60_000,
   });
