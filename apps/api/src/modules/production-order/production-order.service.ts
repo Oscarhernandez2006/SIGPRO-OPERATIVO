@@ -17,9 +17,11 @@ import {
   normalizarCodigoBarras,
   numeroEstacion,
   partesCodigoEstacion,
-  siguienteCodigoEstacion,
+  partesCodigoOrden,
+  siguienteCodigoOrden,
   tipoCodigoBarras,
   ultimoCodigoEstacion,
+  ultimoCodigoOrden,
 } from '../../common/codigo-barras';
 import {
   AsignarTiendaDto,
@@ -500,9 +502,11 @@ export class ProductionOrderService {
       throw new BadRequestException('Se agotó el consecutivo de etiquetas de esta estación para este producto.');
     }
     const pieza = estacion * PIEZAS_POR_ESTACION + counter.ultimo;
+    const orden = await this.prisma.productionOrder.findUniqueOrThrow({ where: { id: productionOrderId }, select: { opNumber: true } });
     return {
       pieza,
-      codigo: await siguienteCodigoEstacion(this.prisma, ctx.plantId, dto.estacion),
+      // Código por orden: OP{op}{estación}{pesada}; la pesada corre por estación en toda la OP.
+      codigo: await siguienteCodigoOrden(this.prisma, ctx.plantId, 'OP', productionOrderId, orden.opNumber, dto.estacion, 'P'),
     };
   }
 
@@ -510,7 +514,7 @@ export class ProductionOrderService {
   async guardarEtiqueta(ctx: AuthContext, productionOrderId: string, dto: GuardarEtiquetaDto) {
     const order = await this.prisma.productionOrder.findFirst({
       where: { id: productionOrderId, plantId: ctx.plantId, deletedAt: null },
-      select: { clienteId: true },
+      select: { clienteId: true, opNumber: true },
     });
     if (!order) throw new BadRequestException('La orden de producción no existe.');
 
@@ -518,9 +522,13 @@ export class ProductionOrderService {
     const codigo = normalizarCodigoBarras(dto.codigo);
     const estacion = Math.floor(dto.pieza / PIEZAS_POR_ESTACION);
     const consecutivoEstacion = dto.pieza % PIEZAS_POR_ESTACION;
-    const codigoPartes = partesCodigoEstacion(codigo);
+    const porOrden = partesCodigoOrden(codigo);
+    const codigoPartes = porOrden ?? partesCodigoEstacion(codigo);
     if (estacion < 1 || codigoPartes.estacion !== estacion || numeroEstacion(dto.estacion) !== estacion) {
       throw new BadRequestException(`La pieza #${dto.pieza} y el código ${codigo} no son de esta estación.`);
+    }
+    if (porOrden && (porOrden.prefijo !== 'OP' || porOrden.orden !== order.opNumber || porOrden.clase !== 'P')) {
+      throw new BadRequestException(`El código ${codigo} no es de una pieza de la OP${order.opNumber}.`);
     }
     const llave = { plantId: ctx.plantId, productionOrderId, productId: dto.productId };
     const [bodega, consecutivo, ultimoCodigo] = await Promise.all([
@@ -534,7 +542,7 @@ export class ProductionOrderService {
         where: { plantId_productionOrderId_productId_estacion: { ...llave, estacion } },
         select: { ultimo: true },
       }),
-      ultimoCodigoEstacion(this.prisma, ctx.plantId, estacion),
+      porOrden ? ultimoCodigoOrden(this.prisma, productionOrderId, estacion, 'P') : ultimoCodigoEstacion(this.prisma, ctx.plantId, estacion),
     ]);
     if (dto.bodegaId && !bodega) throw new BadRequestException('La bodega no pertenece al cliente de la orden.');
     if (!consecutivo || consecutivoEstacion < 1 || consecutivoEstacion > consecutivo.ultimo) {
@@ -576,7 +584,7 @@ export class ProductionOrderService {
               productId: dto.productId,
               tiendaId: dto.tiendaId,
               numero,
-              codigo: await siguienteCodigoEstacion(tx, ctx.plantId, duena),
+              codigo: await siguienteCodigoOrden(tx, ctx.plantId, 'OP', productionOrderId, order.opNumber, duena, 'C'),
               estacion: duena,
               createdById: ctx.userId,
             },

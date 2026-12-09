@@ -147,12 +147,12 @@ export function ReimpresionAcondicionamiento() {
             ref={inputRef}
             autoFocus
             value={codigo}
-            onChange={(e) => setCodigo(e.target.value.toUpperCase().replace(/[^0-9A]/g, ''))}
+            onChange={(e) => setCodigo(e.target.value.toUpperCase().replace(/[^0-9A-Z]/g, ''))}
             onKeyDown={(e) => {
               if (e.key === 'Enter') void buscar();
             }}
             onDoubleClick={keyboard.open}
-            placeholder="Escanea o digita el código (empieza por A)"
+            placeholder="Escanea o digita el código (OC…)"
             className="h-14 w-full min-w-0 bg-transparent text-xl font-bold tabular-nums tracking-wider outline-none sm:text-2xl"
           />
         </FieldBox>

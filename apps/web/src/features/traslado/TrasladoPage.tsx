@@ -970,7 +970,7 @@ export function RegistroProductosPage<O extends OrdenRegistro>({
             <input
               ref={codigoRef}
               value={codigo}
-              onChange={(e) => setCodigo(e.target.value.toUpperCase().replace(/[^0-9ACRP-]/g, ''))}
+              onChange={(e) => setCodigo(e.target.value.toUpperCase().replace(/[^0-9A-Z-]/g, ''))}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') leerCodigo();
               }}

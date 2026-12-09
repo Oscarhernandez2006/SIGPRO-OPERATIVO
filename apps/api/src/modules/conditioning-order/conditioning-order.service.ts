@@ -7,7 +7,7 @@ import {
 } from '@nestjs/common';
 import { DispatchOrderStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
-import { normalizarCodigoBarras, siguienteCodigoEstacion } from '../../common/codigo-barras';
+import { normalizarCodigoBarras, siguienteCodigoOrden } from '../../common/codigo-barras';
 import { abiertaDeEstacion, estacionDe, validarDuenoCanastilla } from '../../common/canastilla-estacion';
 import { vistaGlobal, vistaProductosCliente, type VistaCliente } from '../../common/producto-cliente';
 import type { AuthContext } from '../../common/auth/auth-context';
@@ -304,6 +304,7 @@ export class ConditioningOrderService {
           tx,
           ctx,
           oc.id,
+          oc.ocNumber,
           dto,
           dto.empaque === 'AL VACIO' ? capacidadCanastilla(cp.undsPorCaja) : 1,
         );
@@ -316,7 +317,8 @@ export class ConditioningOrderService {
             bodegaId: dto.bodegaId ?? null,
             canastillaId,
             pieza,
-            codigo: await siguienteCodigoEstacion(tx, ctx.plantId, dto.estacion),
+            // Código por orden: OC{oc}{estación}{pesada}; la pesada corre por estación en toda la OC.
+            codigo: await siguienteCodigoOrden(tx, ctx.plantId, 'OC', oc.id, oc.ocNumber, dto.estacion, 'P'),
             taraKg: dto.taraKg,
             brutoKg: dto.brutoKg,
             netoKg: dto.netoKg,
@@ -350,6 +352,7 @@ export class ConditioningOrderService {
     tx: Prisma.TransactionClient,
     ctx: AuthContext,
     conditioningOrderId: string,
+    ocNumber: number,
     dto: CrearEtiquetaAcondDto,
     capacidad: number,
   ) {
@@ -420,7 +423,7 @@ export class ConditioningOrderService {
         productId: dto.productId,
         tiendaId: dto.tiendaId,
         numero: (agg._max.numero ?? 0) + 1,
-        codigo: await siguienteCodigoEstacion(tx, ctx.plantId, duena),
+        codigo: await siguienteCodigoOrden(tx, ctx.plantId, 'OC', conditioningOrderId, ocNumber, duena, 'C'),
         estacion: duena,
         createdById: ctx.userId,
       },

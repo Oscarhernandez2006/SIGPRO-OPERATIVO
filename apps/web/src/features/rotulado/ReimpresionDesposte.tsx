@@ -139,7 +139,7 @@ export function ReimpresionDesposte() {
             ref={inputRef}
             autoFocus
             value={codigo}
-            onChange={(e) => setCodigo(e.target.value.toUpperCase().replace(/[^0-9C]/g, ''))}
+            onChange={(e) => setCodigo(e.target.value.toUpperCase().replace(/[^0-9A-Z]/g, ''))}
             onKeyDown={(e) => {
               if (e.key === 'Enter') void buscar();
             }}

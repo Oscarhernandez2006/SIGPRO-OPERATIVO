@@ -4,18 +4,21 @@ import type { Prisma, PrismaClient } from '@prisma/client';
 type Db = PrismaClient | Prisma.TransactionClient;
 
 /**
- * Código de barras de etiquetas de Rotulado (piezas y canastillas) y de
- * Acondicionamiento: 8 dígitos, sin ceros a la izquierda, único por planta.
+ * Código de barras de etiquetas de Rotulado (piezas y canastillas) y de Acondicionamiento.
  *
- * La BD entrega un consecutivo n (1, 2, 3…) y el código es
- *   10 000 000 + (n × MULT) mod 90 000 000
- * MULT es coprimo con 90 000 000, así la función es biyectiva: cada n da un
- * código distinto y de un código se recupera n. Se ven "mezclados"
- * (71803401, 43606802, 15410203…) y caben 90 millones. El código no codifica
- * OP/producto/pieza: esa información se busca en la BD a partir del código.
+ * Formato vigente (por orden): la orden, la estación y el consecutivo de esa estación en la orden:
+ *   pieza      → OP{orden}{estación}{pesada:4}      OP110001 = OP1, estación 1, pesada 1
+ *   canastilla → OP{orden}{estación}C{n:4}          OP11C0001 = OP1, estación 1, canastilla 1
+ * (OC… en acondicionamiento). La pesada corre por orden y estación sin importar el producto, así
+ * se sabe de un vistazo por qué pesada va cada estación. Se lee de derecha a izquierda: 4 dígitos
+ * de consecutivo, 1 de estación (1-9) y el resto es el número de la orden.
+ *
+ * Formatos anteriores, que siguen siendo válidos para leer (hay miles impresos):
+ *   - por estación: 8 dígitos, el primero la estación y los otros 7 su consecutivo (30000012);
+ *   - contador general: 8 dígitos "mezclados" (71803401) a partir de una secuencia por planta.
  */
 export const CODIGO_BARRAS_LARGO = 8;
-export const CODIGO_BARRAS_RE = /^[1-9]\d{7}$/;
+export const CODIGO_BARRAS_RE = /^(?:[1-9]\d{7}|O[PC]\d{1,7}[1-9]C?\d{4})$/;
 const BASE = 10_000_000n;
 const RANGO = 90_000_000n;
 const MULT = 61_803_401n;
@@ -65,9 +68,67 @@ export async function ultimoCodigoBarras(db: Db, plantId: string): Promise<numbe
 }
 
 export function normalizarCodigoBarras(codigo: string): string {
-  const valor = codigo.trim();
+  const valor = codigo.trim().toUpperCase();
   if (!CODIGO_BARRAS_RE.test(valor)) throw new BadRequestException('Código de barras no válido.');
   return valor;
+}
+
+// ---- Formato por orden: OP{orden}{estación}{pesada} / OP{orden}{estación}C{n} ----
+
+export type PrefijoOrden = 'OP' | 'OC';
+export type ClaseCodigo = 'P' | 'C';
+const DIGITOS_PESADA = 4;
+const MAX_PESADA = 10 ** DIGITOS_PESADA - 1;
+
+export interface PartesCodigoOrden {
+  prefijo: PrefijoOrden;
+  orden: number;
+  estacion: number;
+  clase: ClaseCodigo;
+  consecutivo: number;
+}
+
+export function codigoDeOrden(prefijo: PrefijoOrden, orden: number, estacion: number, clase: ClaseCodigo, consecutivo: number): string {
+  return `${prefijo}${orden}${estacion}${clase === 'C' ? 'C' : ''}${String(consecutivo).padStart(DIGITOS_PESADA, '0')}`;
+}
+
+/** Descompone un código del formato por orden; null si es de un formato anterior. */
+export function partesCodigoOrden(codigo: string): PartesCodigoOrden | null {
+  const m = /^(OP|OC)(\d{1,7})([1-9])(C?)(\d{4})$/.exec(codigo.trim().toUpperCase());
+  if (!m) return null;
+  return { prefijo: m[1] as PrefijoOrden, orden: Number(m[2]), estacion: Number(m[3]), clase: m[4] ? 'C' : 'P', consecutivo: Number(m[5]) };
+}
+
+/**
+ * Reserva el siguiente código de la orden para la estación: pesada (clase P) o canastilla
+ * (clase C). `ordenId` es el id de la OP o de la OC y `orden` su número.
+ */
+export async function siguienteCodigoOrden(
+  db: Db,
+  plantId: string,
+  prefijo: PrefijoOrden,
+  ordenId: string,
+  orden: number,
+  estacionNombre: string | null | undefined,
+  clase: ClaseCodigo,
+): Promise<string> {
+  const estacion = await estacionParaCodigo(db, plantId, estacionNombre);
+  const { ultimo } = await db.codigoBarrasSecuenciaOrden.upsert({
+    where: { ordenId_estacion_clase: { ordenId, estacion, clase } },
+    create: { ordenId, estacion, clase, ultimo: 1 },
+    update: { ultimo: { increment: 1 } },
+    select: { ultimo: true },
+  });
+  if (ultimo > MAX_PESADA) {
+    throw new BadRequestException(`La estación ${estacion} agotó los ${MAX_PESADA} códigos de ${clase === 'C' ? 'canastillas' : 'pesadas'} de la ${prefijo}${orden}.`);
+  }
+  return codigoDeOrden(prefijo, orden, estacion, clase, ultimo);
+}
+
+/** Último consecutivo entregado a la estación en la orden (para validar un código reservado por el cliente). */
+export async function ultimoCodigoOrden(db: Db, ordenId: string, estacion: number, clase: ClaseCodigo): Promise<number> {
+  const s = await db.codigoBarrasSecuenciaOrden.findUnique({ where: { ordenId_estacion_clase: { ordenId, estacion, clase } }, select: { ultimo: true } });
+  return s?.ultimo ?? 0;
 }
 
 /*

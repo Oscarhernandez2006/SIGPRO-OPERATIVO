@@ -2533,8 +2533,8 @@ export class InventariosService {
    * o una canastilla; de la canastilla devuelve sus piezas para elegir cuál abrir o eliminar.
    */
   async buscarEtiquetaPorCodigo(ctx: AuthContext, codigoRaw: string) {
-    const codigo = codigoRaw.replace(/\s/g, '');
-    if (!/^\d{4,12}$/.test(codigo)) throw new BadRequestException('Escanea o digita el código de barras de la etiqueta.');
+    const codigo = codigoRaw.replace(/\s/g, '').toUpperCase();
+    if (!/^(?:\d{4,12}|O[PC]\d{1,7}[1-9]C?\d{4})$/.test(codigo)) throw new BadRequestException('Escanea o digita el código de barras de la etiqueta.');
     const piezaSelect = {
       id: true,
       codigo: true,

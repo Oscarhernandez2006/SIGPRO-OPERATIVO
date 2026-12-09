@@ -104,7 +104,7 @@ export const TAMANO_ETIQUETA = dots(60);
 
 export function elementosEtiquetaDesposte(datos: EtiquetaDesposteDatos): ElementoEtiqueta[] {
   if (datos.diseno === 1) return elementosDisenoAnterior(datos);
-  // El código (8 dígitos únicos por planta) siempre lo entrega la API; va en el QR y en las barras.
+  // El código siempre lo entrega la API (OP{orden}{estación}{pesada}; los anteriores son 8 dígitos); va en el QR y en las barras.
   const canastilla = datos.canastilla;
   const codigo = datos.codigo ?? '';
   const nombreProducto = datos.productoNombre.trim().toUpperCase();
