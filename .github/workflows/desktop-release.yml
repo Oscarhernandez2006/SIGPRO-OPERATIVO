@@ -66,4 +66,4 @@ jobs:
         env:
           # Token con permiso de escritura (contents) sobre el repo PLANTA: el GITHUB_TOKEN del
           # workflow solo alcanza este repo. Se crea en Settings → Secrets → Actions.
-          GH_TOKEN: ${{ secrets.PLANTA_RELEASE_TOKEN }}# Nota: si un push a apps/web no dispara la publicación, un cambio en este archivo la vuelve a lanzar.
+          GH_TOKEN: ${{ secrets.PLANTA_RELEASE_TOKEN }}
