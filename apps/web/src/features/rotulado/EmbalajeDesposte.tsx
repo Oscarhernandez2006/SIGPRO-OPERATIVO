@@ -200,10 +200,12 @@ export function EmbalajeDesposte({
 
   // Fecha de sacrificio: la más antigua de las canales despachadas en la OD.
   const itemsOd = useItemsDespacho(orden.dispatchOrder.id);
+  // Si la orden trae fecha fijada a mano (SIGPRO Web), esa manda.
   const sacrificio = useMemo(() => {
+    if (orden.fechaSacrificio) return orden.fechaSacrificio.slice(0, 10);
     const fechas = (itemsOd.data ?? []).map((i) => i.date).sort();
     return fechas[0] ?? null;
-  }, [itemsOd.data]);
+  }, [orden.fechaSacrificio, itemsOd.data]);
 
   const dias = conservacion === 'refrigerado' ? producto.refrigeradoDias : producto.congeladoDias;
   const temp = conservacion === 'refrigerado' ? producto.refrigeradoTemp : producto.congeladoTemp;

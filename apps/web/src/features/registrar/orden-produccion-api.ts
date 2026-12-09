@@ -8,6 +8,8 @@ export interface OrdenProduccion {
   opNumber: number;
   registrationDate: string;
   processDate: string;
+  /** Fijada a mano en SIGPRO Web (YYYY-MM-DD); null = la más antigua de las canales de la OD. */
+  fechaSacrificio: string | null;
   status: OrdenDespachoStatus;
   cliente: { id: string; nit: string | null; concepto: string };
   dispatchOrder: { id: string; odNumber: number };

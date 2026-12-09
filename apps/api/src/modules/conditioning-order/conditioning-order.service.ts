@@ -117,6 +117,7 @@ export class ConditioningOrderService {
         clienteId: true,
         proceso: true,
         status: true,
+        fechaSacrificio: true,
         transferOrderId: true,
         transferOrder: { select: { otNumber: true } },
       },
@@ -206,9 +207,12 @@ export class ConditioningOrderService {
     const procesadoKg = round(producidos.reduce((s, p) => s + Number(p._sum.netoKg ?? 0), 0));
     const mermaKg = round(recibidoKg - procesadoKg);
     const fechas = origen.map((i) => i.sacrificio).filter((d): d is Date => !!d);
-    const sacrificio = fechas.length
-      ? new Date(Math.min(...fechas.map((d) => d.getTime()))).toISOString().slice(0, 10)
-      : null;
+    // Fijada a mano en SIGPRO Web manda; si no, la más antigua de las postas que entraron.
+    const sacrificio = oc.fechaSacrificio
+      ? oc.fechaSacrificio.toISOString().slice(0, 10)
+      : fechas.length
+        ? new Date(Math.min(...fechas.map((d) => d.getTime()))).toISOString().slice(0, 10)
+        : null;
     return {
       ocNumber: oc.ocNumber,
       otNumber: oc.transferOrder.otNumber,
