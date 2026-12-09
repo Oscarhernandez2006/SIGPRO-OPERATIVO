@@ -139,12 +139,12 @@ export function SelectBodega({
             onClick={() => retoma.onChange(!retoma.activo)}
             title={retoma.activo ? 'RETOMA activa: todo va a la bodega de retoma de Agropecuaria (17) y la etiqueta sale como de Agropecuaria. Toca para volver a la bodega del cliente.' : 'Activar RETOMA: lo etiquetado va a la bodega de retoma de Agropecuaria (17) y la etiqueta sale como de Agropecuaria, sin cambiar la orden ni el informe.'}
             className={cn(
-              'inline-flex h-10 shrink-0 items-center gap-2 rounded-lg border px-1.5 pr-3 text-xs font-bold uppercase tracking-wide transition-colors',
+              'inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border px-1.5 pr-3 text-xs font-bold uppercase tracking-wide transition-colors',
               retoma.activo ? 'border-red-600 bg-red-600 text-white' : 'border-border bg-card text-muted-foreground hover:border-red-300 hover:text-red-700',
             )}
           >
-            <span className={cn('relative inline-block h-6 w-10 rounded-full transition-colors', retoma.activo ? 'bg-white/30' : 'bg-muted')}>
-              <span className={cn('absolute top-0.5 size-5 rounded-full bg-white shadow transition-transform', retoma.activo ? 'translate-x-[18px]' : 'translate-x-0.5 bg-muted-foreground/60')} />
+            <span className={cn('relative inline-block h-6 w-10 shrink-0 rounded-full transition-colors', retoma.activo ? 'bg-white/30' : 'bg-muted')}>
+              <span className={cn('absolute top-0.5 size-5 rounded-full shadow transition-all', retoma.activo ? 'left-[18px] bg-white' : 'left-0.5 bg-muted-foreground/60')} />
             </span>
             Retoma
           </button>

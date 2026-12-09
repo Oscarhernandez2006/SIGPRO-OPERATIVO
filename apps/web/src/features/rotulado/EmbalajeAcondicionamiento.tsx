@@ -453,7 +453,7 @@ export function EmbalajeAcondicionamiento({
             <div className="min-w-0">
               <div className="truncate text-xl font-bold uppercase">{producto.nombre}</div>
               <div className="text-sm text-muted-foreground">
-                {productoVista.plu ? 'PLU' : 'Código'} <span className="tabular-nums">{codigoCliente(productoVista)}</span>{retoma && <span className="ml-2 rounded bg-red-600 px-1.5 py-0.5 text-[10px] font-bold text-white">RETOMA · {tiendaRetoma ? ` · ${tiendaRetoma.nombre}` : 'AGROPECUARIA'}</span>} · Lote{' '}
+                {productoVista.plu ? 'PLU' : 'Código'} <span className="tabular-nums">{codigoCliente(productoVista)}</span>{retoma && <span className="ml-2 rounded bg-red-600 px-1.5 py-0.5 text-[10px] font-bold text-white">RETOMA · {tiendaRetoma?.nombre ?? 'AGROPECUARIA'}</span>} · Lote{' '}
                 <span className="tabular-nums">{formatOC(orden.ocNumber)}</span>
               </div>
             </div>
