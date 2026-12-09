@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  api:
+    name: API (tipos + imagen Docker)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.25.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --filter "@sigpro-operativo/api..."
+      - run: pnpm --filter @sigpro-operativo/database generate
+      - run: pnpm --filter @sigpro-operativo/shared build
+      - name: tsc API
+        run: pnpm --filter @sigpro-operativo/api exec tsc --noEmit -p tsconfig.json
+      - uses: docker/setup-buildx-action@v3
+      # Solo construye (no publica): valida que Dokploy va a poder construir la imagen.
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile
+          push: false
+          tags: sigpro-operativo-api:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

@@ -1,0 +1,26 @@
+{
+  "name": "sigpro-operativo",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@11.25.0",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "db:up": "docker compose up -d postgres",
+    "db:down": "docker compose down",
+    "db:generate": "pnpm --filter @sigpro-operativo/database generate",
+    "db:migrate": "pnpm --filter @sigpro-operativo/database migrate:dev",
+    "dev:api": "pnpm --filter @sigpro-operativo/api start:dev",
+    "dev:web": "pnpm --filter @sigpro-operativo/web dev",
+    "dev:desktop": "pnpm --filter @sigpro-operativo/desktop dev",
+    "build": "pnpm -r build",
+    "build:desktop": "pnpm --filter @sigpro-operativo/shared build && pnpm --filter @sigpro-operativo/web build:desktop && pnpm --filter @sigpro-operativo/desktop dist",
+    "lint": "pnpm -r lint",
+    "format": "prettier --write \"**/*.{ts,tsx,json,md}\""
+  },
+  "devDependencies": {
+    "prettier": "^3.4.2",
+    "typescript": "^5.7.3"
+  }
+}

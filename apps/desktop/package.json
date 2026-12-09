@@ -1,0 +1,94 @@
+{
+  "name": "@sigpro-operativo/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "SIGPRO Operativo - Estaciones de proceso de planta de beneficio bovino",
+  "author": {
+    "name": "Agropecuaria Santa Cruz"
+  },
+  "main": "main.js",
+  "scripts": {
+    "dev": "electron .",
+    "copy:web": "node copy-web.js",
+    "fetch:rustdesk": "node fetch-rustdesk.js",
+    "prepack": "node fetch-rustdesk.js && node copy-web.js",
+    "pack": "electron-builder --dir",
+    "predist": "node fetch-rustdesk.js && node copy-web.js",
+    "dist": "electron-builder",
+    "dist:publish": "node fetch-rustdesk.js && node copy-web.js && electron-builder --win --publish always"
+  },
+  "devDependencies": {
+    "electron": "^45.6.1",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.sigpro.operativo",
+    "productName": "SIGPRO Operativo",
+    "copyright": "Copyright © 2026 Agropecuaria Santa Cruz",
+    "directories": {
+      "output": "release"
+    },
+    "npmRebuild": false,
+    "files": [
+      "main.js",
+      "preload.js",
+      "build/icon.png",
+      "open-touch-keyboard.ps1",
+      "print-raw.ps1",
+      "print-raw-worker.ps1",
+      "web/**"
+    ],
+    "asarUnpack": [
+      "open-touch-keyboard.ps1",
+      "print-raw.ps1",
+      "print-raw-worker.ps1"
+    ],
+    "extraResources": [
+      {
+        "from": "rustdesk",
+        "to": "rustdesk",
+        "filter": [
+          "**/*",
+          "!.gitignore",
+          "!*.part"
+        ]
+      }
+    ],
+    "win": {
+      "icon": "build/icon.png",
+      "legalTrademarks": "SIGPRO - Agropecuaria Santa Cruz",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": true,
+      "include": "build/installer.nsh",
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "SIGPRO Operativo",
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false
+    },
+    "artifactName": "SIGPRO-Operativo-Setup-${version}.${ext}",
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "Oscarhernandez2006",
+        "repo": "SIGPRO-OPERATIVO",
+        "releaseType": "release"
+      }
+    ]
+  },
+  "dependencies": {
+    "@serialport/parser-readline": "^13.0.0",
+    "electron-updater": "^6.3.9",
+    "serialport": "^13.0.0"
+  }
+}

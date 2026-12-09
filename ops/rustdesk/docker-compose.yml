@@ -1,0 +1,39 @@
+# Servidor RustDesk propio (ID server + relay) para soporte remoto de las estaciones.
+# Se levanta en la VM de la nube (ServidorSoftwarePlanta, 20.121.178.90). Ver README.md.
+#
+# Puertos (abrir en el NSG de Azure y en el firewall del SO):
+#   21115/tcp        hbbs  prueba de tipo de NAT
+#   21116/tcp+udp    hbbs  registro de IDs, latidos y conexión (UDP y TCP, los dos)
+#   21117/tcp        hbbr  relay (cuando no hay conexión directa)
+#   21118/21119      web client: NO se abren (no se usa).
+#
+# network_mode: host hace que hbbs/hbbr vean la IP real de cada estación (necesario para
+# el hole punching); por eso no hay sección "ports".
+services:
+  hbbs:
+    container_name: rustdesk-hbbs
+    image: rustdesk/rustdesk-server:latest
+    # -r: relay que se anuncia a los clientes. -k _: exige la clave (id_ed25519.pub) a
+    # todo cliente; cualquiera sin la clave es rechazado.
+    command: hbbs -r ${RUSTDESK_HOST:-20.121.178.90}:21117 -k _
+    volumes:
+      - ./data:/root
+    network_mode: host
+    depends_on:
+      - hbbr
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  hbbr:
+    container_name: rustdesk-hbbr
+    image: rustdesk/rustdesk-server:latest
+    command: hbbr -k _
+    volumes:
+      - ./data:/root
+    network_mode: host
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }

@@ -1,0 +1,283 @@
+@import 'tailwindcss';
+
+/*
+ * Variantes por alto de pantalla, para pantallas POS/táctiles pequeñas.
+ * La ventana fija mide 780 px de contenido; en equipos con menos alto Electron
+ * maximiza y el contenido debe compactarse (p. ej. POS de 1024×768 ≈ 690 px útiles).
+ */
+@custom-variant alto-md (@media (max-height: 820px));
+@custom-variant alto-sm (@media (max-height: 720px));
+
+/* ===== Sistema de diseño (estilo shadcn/ui, Tailwind v4) ===== */
+
+:root {
+  --radius: 0.65rem;
+
+  --background: oklch(0.99 0.002 250);
+  --foreground: oklch(0.21 0.02 260);
+
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.21 0.02 260);
+
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.21 0.02 260);
+
+  /* Primario: verde petróleo (#0E6B5C), complementa el rojo de la carne y evoca la cadena de frío */
+  --primary: oklch(0.47 0.09 178);
+  --primary-foreground: oklch(0.99 0.005 178);
+
+  --secondary: oklch(0.97 0.003 250);
+  --secondary-foreground: oklch(0.28 0.02 260);
+
+  --muted: oklch(0.97 0.003 250);
+  --muted-foreground: oklch(0.55 0.015 260);
+
+  --accent: oklch(0.96 0.004 250);
+  --accent-foreground: oklch(0.28 0.02 260);
+
+  --destructive: oklch(0.58 0.22 27);
+  --destructive-foreground: oklch(0.99 0.01 20);
+
+  --success: oklch(0.6 0.14 155);
+  --warning: oklch(0.72 0.16 70);
+
+  --border: oklch(0.78 0.008 260);
+  --input: oklch(0.78 0.008 260);
+  --ring: oklch(0.47 0.09 178);
+
+  /* Barra superior: verde petróleo oscuro, de la misma familia que el primario */
+  --sidebar: oklch(0.3 0.045 182);
+  --sidebar-foreground: oklch(0.97 0.006 182);
+  --sidebar-muted: oklch(0.78 0.025 182);
+  --sidebar-accent: oklch(0.37 0.05 182);
+  --sidebar-border: oklch(0.42 0.045 182);
+}
+
+@theme inline {
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-muted: var(--sidebar-muted);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-border: var(--sidebar-border);
+
+  --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI',
+    Roboto, Helvetica, Arial, sans-serif;
+}
+
+@layer base {
+  * {
+    border-color: var(--color-border);
+  }
+  /* Oculta las barras de desplazamiento en toda la app (kiosco táctil):
+     el scroll sigue funcionando por rueda/gesto y todos los módulos
+     mantienen el mismo ancho al no reservar espacio de scrollbar. */
+  * {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  *::-webkit-scrollbar {
+    width: 0;
+    height: 0;
+  }
+  body {
+    margin: 0;
+    background-color: var(--color-background);
+    color: var(--color-foreground);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+  }
+}
+
+/* Scrollbar visible y a juego con el diseño para listas/tablas largas
+   (más ancha y fácil de agarrar con el dedo en pantallas táctiles). */
+/* "auto" deshace el scrollbar-width: none global; con otro valor Chromium ignoraría el diseño ::-webkit. */
+.scrollbar-app {
+  scrollbar-width: auto;
+  scrollbar-color: auto;
+}
+.scrollbar-app::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.scrollbar-app::-webkit-scrollbar-track {
+  background-color: oklch(0.95 0.003 260);
+  border-radius: 9999px;
+  margin: 6px 0;
+}
+.scrollbar-app::-webkit-scrollbar-thumb {
+  background-color: oklch(0.72 0.01 260);
+  border-radius: 9999px;
+}
+.scrollbar-app::-webkit-scrollbar-thumb:hover {
+  background-color: oklch(0.58 0.012 260);
+}
+.scrollbar-app::-webkit-scrollbar-thumb:active {
+  background-color: oklch(0.45 0.015 260);
+}
+.scrollbar-app::-webkit-scrollbar-corner {
+  background: transparent;
+}
+/* Navegadores sin ::-webkit-scrollbar (Firefox). En Chromium no se aplica: anularía el diseño de arriba. */
+@supports not selector(::-webkit-scrollbar) {
+  .scrollbar-app {
+    scrollbar-width: auto;
+    scrollbar-color: oklch(0.72 0.01 260) oklch(0.95 0.003 260);
+  }
+}
+
+/* Pantallas angostas o bajas (portátiles 1366x768, tablets, celulares): los
+   módulos dejan de encajarse a la altura de la ventana —donde las tablas
+   quedaban de pocas filas— y crecen con su contenido; el área principal hace
+   scroll. Las zonas de scroll internas se limitan para conservar encabezados
+   fijos. `.panel-alto` mantiene una altura definida para paneles maestro-detalle.
+   Va fuera de @layer para ganarle a las utilidades de Tailwind. */
+@media (max-width: 1023px), (max-height: 800px) {
+  .app-contenido {
+    height: auto;
+    min-height: 100%;
+  }
+  .app-contenido :is(.h-full.flex-col, .h-full.grid, .md\:h-full, .lg\:h-full):not(.panel-alto, .panel-alto *) {
+    height: auto;
+  }
+  .app-contenido :is(.flex-1.overflow-auto, .flex-1.overflow-y-auto):not(.panel-alto *) {
+    max-height: 85dvh;
+  }
+  .app-contenido .panel-alto {
+    height: max(28rem, calc(100dvh - 6rem));
+    flex: none;
+  }
+}
+
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.8);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes check-draw {
+  from {
+    stroke-dashoffset: 48;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.animate-pop-in {
+  animation: pop-in 0.4s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.animate-fade-up {
+  animation: fade-up 0.45s ease-out 0.15s both;
+}
+.animate-check-draw {
+  stroke-dasharray: 48;
+  animation: check-draw 0.5s ease-out 0.25s both;
+}
+
+/* Brillo tipo diamante: un destello que recorre el texto y el logo cada pocos segundos. */
+@keyframes destello {
+  from {
+    background-position: 150% 0;
+  }
+  to {
+    background-position: -50% 0;
+  }
+}
+@keyframes destello-barrido {
+  from {
+    transform: translateX(-150%) skewX(-20deg);
+  }
+  to {
+    transform: translateX(350%) skewX(-20deg);
+  }
+}
+.texto-diamante {
+  background-image: linear-gradient(
+    110deg,
+    #1f2937 0%,
+    #1f2937 42%,
+    #9ca3af 48%,
+    #ffffff 50%,
+    #9ca3af 52%,
+    #1f2937 58%,
+    #1f2937 100%
+  );
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: destello 2.8s linear infinite;
+}
+.brillo-diamante {
+  position: relative;
+  overflow: hidden;
+}
+.brillo-diamante::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 40%;
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.75), transparent);
+  animation: destello-barrido 2.8s linear infinite;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .texto-diamante,
+  .brillo-diamante::after {
+    animation: none;
+  }
+}
+
+/* Teclado en pantalla (react-simple-keyboard): teclas más grandes para táctil. */
+.simple-keyboard .hg-button {
+  height: 52px;
+  font-size: 1.05rem;
+  font-weight: 500;
+}
+.simple-keyboard .hg-button:active {
+  background: var(--color-accent);
+}

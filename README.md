@@ -1,0 +1,89 @@
+# SIGPRO Operativo
+
+Ejecutable de **estaciones de proceso** (báscula, impresora ZPL, pistola) de la
+planta de beneficio bovino. Nace de separar PLANTA en dos:
+
+- **PLANTA (web)**: consultas, órdenes, informes, talleres, históricos.
+- **SIGPRO Operativo (este repo)**: los procesos que se hacen en las estaciones
+  (peso, sacrificio, canal caliente, rotulado, despachos, recibos…), empaquetados
+  como app de escritorio con Electron.
+
+Ambos comparten la **misma base de datos** (usuarios, permisos, órdenes, canales).
+
+## Estructura
+
+Misma base que PLANTA (pnpm monorepo):
+
+| Paquete | Qué es |
+| --- | --- |
+| `apps/api` | NestJS + Prisma, prefijo `/api`. Base: auth, usuarios, permisos, health. |
+| `apps/web` | React/Vite. Base: login, shell, menú, teclado en pantalla, báscula, impresora, parámetros de estación, usuarios, permisos. Módulos migrados: Beneficio (báscula camionera, báscula en pie, sacrificio, pieles, canal caliente), Desposte (etiquetado desposte y acondicionamiento) y Logística (canal fría, traslado acondicionamiento, despacho caliente/frío/posta). |
+| `apps/desktop` | Electron: envuelve el build de `apps/web`, expone báscula serial, impresión RAW (ZPL), teclado táctil y auto-update vía `window.frigoDesktop`. |
+| `packages/database` | Schema Prisma y migraciones (copia del de PLANTA: la BD es compartida). |
+| `packages/shared` | Enums/tipos compartidos entre API y web. |
+| `ops/rustdesk` | Soporte remoto a las estaciones: servidor RustDesk propio (docker-compose para la VM de la nube), documentación del flujo automático (el instalador de SIGPRO instala RustDesk y la app aplica la configuración del `.env` del API) y script manual de respaldo. Ver `ops/rustdesk/README.md`. |
+
+## Puesta en marcha
+
+```bash
+pnpm install
+cp .env.example .env        # DATABASE_URL apunta a la misma BD que PLANTA
+pnpm db:generate
+pnpm --filter @sigpro-operativo/shared build
+pnpm dev:api                # http://localhost:3001/api
+pnpm dev:web                # http://localhost:5174
+pnpm dev:desktop            # Electron sobre el servidor de Vite
+```
+
+Los puertos son distintos a los de PLANTA (3000 / 5173) para poder tener los dos
+proyectos corriendo a la vez mientras dura la migración.
+
+### Instalador de escritorio
+
+```bash
+pnpm build:desktop          # shared → web (base ./) → electron-builder (apps/desktop/release)
+```
+
+`apps/desktop/package.json` → `build.publish` apunta al repo
+`Oscarhernandez2006/SIGPRO-OPERATIVO` (todavía no existe). Hasta que se cree,
+usar `pnpm --filter @sigpro-operativo/desktop dist` (sin `--publish`) y repartir
+el `.exe` a mano; el auto-update simplemente no encontrará versiones nuevas.
+
+## Cómo migrar un módulo desde PLANTA
+
+Para cada proceso de estación (ej. Canal Caliente):
+
+1. **API**: copiar `apps/api/src/modules/<modulo>` y los helpers de
+   `apps/api/src/common` que use (p. ej. `canal-barcode.ts`, `plant-date.ts`),
+   y registrarlo en `apps/api/src/app.module.ts`.
+2. **Web**: copiar `apps/web/src/features/<modulo>` y los componentes de
+   `apps/web/src/components` que falten; agregar la ruta en `apps/web/src/App.tsx`.
+3. **Menú y permisos**: agregar el grupo/ítem en
+   `apps/web/src/components/layout/nav-config.tsx` y sus acciones en
+   `ACCIONES_MODULO` de `apps/web/src/lib/permisos.ts`, **con las mismas rutas y
+   claves que en PLANTA** (`/canal-caliente`, `-/canal-caliente:editar`…): la
+   ruta es la clave guardada en `AppUser.modulos`, así los permisos ya asignados
+   siguen valiendo sin tocar la BD.
+4. **Shared**: si el módulo usa enums de `packages/shared`, ya están (es copia completa).
+5. Compilar: `pnpm --filter @sigpro-operativo/api build` y
+   `pnpm --filter @sigpro-operativo/web build`.
+
+## Base de datos
+
+El schema y las migraciones son copia de PLANTA. Mientras los dos proyectos
+convivan, **los cambios de schema se hacen en PLANTA y se copian aquí**
+(`packages/database/prisma`), nunca en los dos lados por separado. La BD de
+producción no tiene `_prisma_migrations`: no usar `prisma migrate deploy`; cada
+migración nueva se aplica a mano con
+`npx prisma db execute --file <migration.sql> --schema prisma/schema.prisma`.
+
+## Órdenes de acondicionamiento abiertas desde el administrativo
+
+SIGPRO Web (administrativo) puede abrir una OC junto con su OT **antes** de que la OT reciba
+postas. Para que la estación no vea una OC sin materia prima, Rotulado Acondicionamiento pide
+las órdenes con `GET /conditioning-orders?status=activo&paraRotulado=true`
+(`QueryConditioningOrderDto.paraRotulado`): solo devuelve las OC cuya orden de traslado ya está
+cerrada (`facturado`). Sin el parámetro la lista sigue siendo la de siempre.
+Además, como el administrativo puede **reabrir una OT** cuya OC ya etiquetó (solo para agregar
+productos), `TransferOrderService.quitar` no deja quitar productos de una OT cuando alguna OC
+suya tiene etiquetas.
