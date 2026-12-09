@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { api } from '@/lib/api';
 import { ChevronDown, Inbox, LoaderCircle, Settings, TriangleAlert } from 'lucide-react';
 import { getSavedPrinterName, listPrinters } from '@/lib/device';
 import { cn } from '@/lib/utils';
@@ -57,24 +59,66 @@ export function FieldBox({
   );
 }
 
-/** Bodega destino de la etiqueta como lista desplegable (ocupa poco alto en pantallas táctiles). */
+/** Bodega de RETOMA (17 de Agropecuaria): a donde va todo lo etiquetado con el interruptor activo. */
+export function useBodegaRetoma(activo: boolean) {
+  return useQuery({
+    queryKey: ['clientes', 'bodegas', 'retoma'],
+    queryFn: async () => (await api.get<{ id: string; code: number; nombre: string; cliente: string }>('/clientes/bodegas/retoma')).data,
+    enabled: activo,
+    staleTime: 5 * 60_000,
+  });
+}
+
+/**
+ * Bodega destino de la etiqueta como lista desplegable (ocupa poco alto en pantallas táctiles).
+ * Con `retoma`, al lado va el interruptor RETOMA: activo, todo se etiqueta hacia la bodega de
+ * retoma de Agropecuaria (17) sin importar el cliente de la orden; la orden y el informe no cambian.
+ */
 export function SelectBodega({
   bodegas,
   cargando,
   value,
   onChange,
   className,
+  retoma,
 }: {
   bodegas: { id: string; code: number | string; nombre: string }[];
   cargando?: boolean;
   value: string;
   onChange: (id: string) => void;
   className?: string;
+  retoma?: { activo: boolean; onChange: (activo: boolean) => void };
 }) {
+  const bodegaRetoma = useBodegaRetoma(!!retoma?.activo);
   return (
     <div className={cn('flex min-w-0 flex-col gap-1', className)}>
-      <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Bodega</span>
-      {cargando ? (
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Bodega</span>
+        {retoma && (
+          <button
+            type="button"
+            role="switch"
+            aria-checked={retoma.activo}
+            onClick={() => retoma.onChange(!retoma.activo)}
+            title={retoma.activo ? 'RETOMA activa: todo va a la bodega de retoma de Agropecuaria (17). Toca para volver a la bodega del cliente.' : 'Activar RETOMA: lo etiquetado va a la bodega de retoma de Agropecuaria (17) sin cambiar la orden ni el informe.'}
+            className={cn(
+              'inline-flex h-8 items-center gap-2 rounded-full border px-1 pr-3 text-xs font-bold uppercase tracking-wide transition-colors',
+              retoma.activo ? 'border-red-600 bg-red-600 text-white' : 'border-border bg-card text-muted-foreground hover:border-red-300 hover:text-red-700',
+            )}
+          >
+            <span className={cn('relative inline-block h-6 w-10 rounded-full transition-colors', retoma.activo ? 'bg-white/30' : 'bg-muted')}>
+              <span className={cn('absolute top-0.5 size-5 rounded-full bg-white shadow transition-transform', retoma.activo ? 'translate-x-[18px]' : 'translate-x-0.5 bg-muted-foreground/60')} />
+            </span>
+            Retoma
+          </button>
+        )}
+      </div>
+      {retoma?.activo ? (
+        <div className="flex h-10 items-center gap-2 rounded-lg border border-red-300 bg-red-50 px-3 text-sm font-semibold uppercase text-red-900">
+          {bodegaRetoma.isLoading ? <LoaderCircle className="size-4 animate-spin" /> : bodegaRetoma.data ? `${bodegaRetoma.data.code} - ${bodegaRetoma.data.nombre}` : 'Bodega de retoma (17 - Agropecuaria)'}
+          <span className="ml-auto text-[11px] font-bold tracking-wide">RETOMA</span>
+        </div>
+      ) : cargando ? (
         <LoaderCircle className="size-5 animate-spin text-muted-foreground" />
       ) : !bodegas.length ? (
         <p className="text-sm text-muted-foreground">

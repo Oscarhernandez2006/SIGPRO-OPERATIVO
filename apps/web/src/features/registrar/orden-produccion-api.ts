@@ -133,6 +133,8 @@ export interface GuardarEtiquetaInput {
   productId: string;
   tiendaId: string;
   bodegaId?: string;
+  /** RETOMA: la etiqueta va a la bodega de retoma de Agropecuaria (17), no a la del cliente. */
+  retoma?: boolean;
   pieza: number;
   codigo: string;
   taraKg: number;

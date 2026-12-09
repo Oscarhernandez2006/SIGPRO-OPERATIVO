@@ -52,6 +52,11 @@ export class CrearEtiquetaAcondDto {
   @IsUUID()
   bodegaId?: string;
 
+  /** RETOMA: la etiqueta va a la bodega de retoma de Agropecuaria (17), no a la del cliente. */
+  @IsOptional()
+  @IsBoolean()
+  retoma?: boolean;
+
   @Type(() => Number)
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0)

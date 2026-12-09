@@ -1,6 +1,7 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { bodegaRetoma } from '../../common/bodega-retoma';
 import { CreateBodegaDto, UpdateBodegaDto } from './dto/bodega.dto';
 
 const bodegaSelect = {
@@ -45,6 +46,12 @@ export class BodegaService {
   async nextCode() {
     const agg = await this.prisma.bodega.aggregate({ _max: { code: true } });
     return { next: (agg._max.code ?? 0) + 1 };
+  }
+
+  /** Bodega a la que va todo con el interruptor RETOMA del etiquetado (17 de Agropecuaria). */
+  async retoma() {
+    const b = await bodegaRetoma(this.prisma);
+    return { id: b.id, code: b.code, nombre: b.nombre, cliente: b.cliente.concepto };
   }
 
   async create(clienteId: string, dto: CreateBodegaDto) {

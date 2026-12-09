@@ -136,6 +136,11 @@ export class GuardarEtiquetaDto {
   @IsUUID()
   bodegaId?: string;
 
+  /** RETOMA: la etiqueta va a la bodega de retoma de Agropecuaria (17), no a la del cliente. */
+  @IsOptional()
+  @IsBoolean()
+  retoma?: boolean;
+
   // Estación × 10000 + consecutivo de la estación (estación 3, pieza 7 → 30007).
   @Type(() => Number)
   @IsInt()

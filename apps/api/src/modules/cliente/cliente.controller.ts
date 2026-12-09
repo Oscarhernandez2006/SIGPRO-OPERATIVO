@@ -55,6 +55,12 @@ export class ClienteController {
     return this.bodegas.nextCode();
   }
 
+  /** Bodega de RETOMA del etiquetado (17 de Agropecuaria Santacruz). */
+  @Get('bodegas/retoma')
+  bodegaRetoma() {
+    return this.bodegas.retoma();
+  }
+
   @Get(':id/bodegas')
   listBodegas(@Param('id', ParseUUIDPipe) id: string) {
     return this.bodegas.list(id);

@@ -204,6 +204,8 @@ export interface CrearEtiquetaAcondInput {
   productId: string;
   tiendaId: string;
   bodegaId?: string;
+  /** RETOMA: la etiqueta va a la bodega de retoma de Agropecuaria (17), no a la del cliente. */
+  retoma?: boolean;
   taraKg: number;
   brutoKg: number;
   netoKg: number;

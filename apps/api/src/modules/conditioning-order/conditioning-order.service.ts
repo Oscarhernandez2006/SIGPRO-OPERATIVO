@@ -10,6 +10,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { normalizarCodigoBarras, siguienteCodigoOrden } from '../../common/codigo-barras';
 import { abiertaDeEstacion, estacionDe, validarDuenoCanastilla } from '../../common/canastilla-estacion';
 import { vistaGlobal, vistaProductosCliente, type VistaCliente } from '../../common/producto-cliente';
+import { bodegaRetoma } from '../../common/bodega-retoma';
 import type { AuthContext } from '../../common/auth/auth-context';
 import {
   CreateConditioningOrderDto,
@@ -285,7 +286,7 @@ export class ConditioningOrderService {
         where: { id: dto.tiendaId, clienteId: oc.clienteId, active: true },
         select: { id: true },
       }),
-      dto.bodegaId
+      dto.bodegaId && !dto.retoma
         ? this.prisma.bodega.findFirst({
             where: { id: dto.bodegaId, clienteId: oc.clienteId },
             select: { id: true },
@@ -296,7 +297,9 @@ export class ConditioningOrderService {
     ]);
     if (!cp || !product) throw new BadRequestException('El producto no está en la conservación del cliente.');
     if (!tienda) throw new BadRequestException('Escoge una tienda del cliente de la orden.');
-    if (dto.bodegaId && !bodega) throw new BadRequestException('La bodega no pertenece al cliente de la orden.');
+    if (dto.bodegaId && !dto.retoma && !bodega) throw new BadRequestException('La bodega no pertenece al cliente de la orden.');
+    // RETOMA: todo va a la bodega de retoma de Agropecuaria (17); la etiqueta sigue siendo de la OC.
+    const retoma = dto.retoma ? await bodegaRetoma(this.prisma) : null;
     if (!resumen.recibido.length || !resumen.sacrificio) {
       throw new BadRequestException(
         `La orden de traslado ${formatOT(resumen.otNumber)} no tiene productos trasladados.`,
@@ -329,7 +332,8 @@ export class ConditioningOrderService {
             conditioningOrderId: oc.id,
             productId: dto.productId,
             tiendaId: dto.tiendaId,
-            bodegaId: dto.bodegaId ?? null,
+            bodegaId: retoma ? retoma.id : (dto.bodegaId ?? null),
+            retoma: !!retoma,
             canastillaId,
             pieza,
             // Código por orden: OC{oc}{estación}{pesada}; la pesada corre por estación en toda la OC.

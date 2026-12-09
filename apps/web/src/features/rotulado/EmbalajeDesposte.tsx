@@ -148,6 +148,9 @@ export function EmbalajeDesposte({
   }, [alerta]);
 
   const [bodegaId, setBodegaId] = useState('');
+  // RETOMA: lo etiquetado va a la bodega de retoma de Agropecuaria (17); se recuerda por sesión en la orden.
+  const [retoma, setRetoma] = useState(() => sessionStorage.getItem(`retoma:${orden.id}`) === '1');
+  useEffect(() => sessionStorage.setItem(`retoma:${orden.id}`, retoma ? '1' : '0'), [retoma, orden.id]);
   const bodegas = useBodegas(orden.cliente.id);
   const bodegasActivas = useMemo(
     () => (bodegas.data ?? []).filter((b) => b.active),
@@ -507,7 +510,8 @@ export function EmbalajeDesposte({
           productId: producto.id,
           tiendaId,
           sobrante,
-          bodegaId: bodegaSel || undefined,
+          bodegaId: retoma ? undefined : bodegaSel || undefined,
+          retoma,
           pieza,
           codigo,
           taraKg: Number(taraKg.toFixed(2)),
@@ -715,6 +719,7 @@ export function EmbalajeDesposte({
             cargando={bodegas.isLoading}
             value={bodegaSel}
             onChange={setBodegaId}
+            retoma={{ activo: retoma, onChange: setRetoma }}
             className="max-w-md"
           />
         </div>

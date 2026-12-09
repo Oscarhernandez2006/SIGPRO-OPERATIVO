@@ -11,6 +11,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import type { AuthContext } from '../../common/auth/auth-context';
 import { agruparCanales, piezaRecibida } from '../../common/canales-traslado';
 import { vistaProductosCliente } from '../../common/producto-cliente';
+import { bodegaRetoma } from '../../common/bodega-retoma';
 import { abiertaDeEstacion, estacionDe, validarDuenoCanastilla } from '../../common/canastilla-estacion';
 import {
   estacionParaCodigo,
@@ -531,8 +532,11 @@ export class ProductionOrderService {
       throw new BadRequestException(`El código ${codigo} no es de una pieza de la OP${order.opNumber}.`);
     }
     const llave = { plantId: ctx.plantId, productionOrderId, productId: dto.productId };
+    // RETOMA: todo va a la bodega de retoma de Agropecuaria (17); la etiqueta sigue siendo de la orden.
+    const retoma = dto.retoma ? await bodegaRetoma(this.prisma) : null;
+    const bodegaId = retoma ? retoma.id : (dto.bodegaId ?? null);
     const [bodega, consecutivo, ultimoCodigo] = await Promise.all([
-      dto.bodegaId
+      dto.bodegaId && !retoma
         ? this.prisma.bodega.findFirst({
             where: { id: dto.bodegaId, clienteId: order.clienteId },
             select: { id: true },
@@ -544,7 +548,7 @@ export class ProductionOrderService {
       }),
       porOrden ? ultimoCodigoOrden(this.prisma, productionOrderId, estacion, 'P') : ultimoCodigoEstacion(this.prisma, ctx.plantId, estacion),
     ]);
-    if (dto.bodegaId && !bodega) throw new BadRequestException('La bodega no pertenece al cliente de la orden.');
+    if (dto.bodegaId && !retoma && !bodega) throw new BadRequestException('La bodega no pertenece al cliente de la orden.');
     if (!consecutivo || consecutivoEstacion < 1 || consecutivoEstacion > consecutivo.ultimo) {
       throw new BadRequestException(`La pieza #${dto.pieza} no fue reservada para este producto.`);
     }
@@ -599,7 +603,8 @@ export class ProductionOrderService {
             productionOrderId,
             productId: dto.productId,
             tiendaId: dto.tiendaId,
-            bodegaId: dto.bodegaId ?? null,
+            bodegaId,
+            retoma: !!retoma,
             canastillaId,
             sobrante: dto.sobrante ?? false,
             pieza: dto.pieza,
