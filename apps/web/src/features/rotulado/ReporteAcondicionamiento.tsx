@@ -15,7 +15,7 @@ import {
 import { FieldBox, Mensaje } from './ui';
 
 const kg = (n: number) =>
-  n.toLocaleString('es-CO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 const th = 'border-b-2 border-border px-2 py-1.5 text-left text-xs font-semibold uppercase text-muted-foreground';
 const td = 'border-b border-border px-2 py-1';

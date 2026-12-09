@@ -15,7 +15,7 @@ const TIPO: Record<Remision['tipo'], string> = {
 };
 
 const kg = (n: number) =>
-  n.toLocaleString('es-CO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 const v = (s: string | null | undefined) => (s && s.trim()) || 'N/A';
 

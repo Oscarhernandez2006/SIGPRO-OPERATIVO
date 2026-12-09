@@ -89,7 +89,7 @@ function estadoLote(l: CanalLote) {
 }
 
 function kg(n: number) {
-  return n.toLocaleString('es-CO', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  return n.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 }
 
 /** Tiras de precinto que salen al pesar cada pieza: la canal lleva 2 por si uno se daña. */
@@ -390,7 +390,7 @@ export function CanalCalientePage() {
                             : 'text-foreground',
                         )}
                       >
-                        {selectedLote.rendimiento.toLocaleString('es-CO')} %
+                        {selectedLote.rendimiento.toLocaleString('en-US')} %
                       </b>
                     </>
                   )}
@@ -846,7 +846,7 @@ function OrdenesTab({
                       </td>
                       <td className="text-right text-base font-semibold tabular-nums">{kg(l.pesoCanalKg ?? 0)}</td>
                       <td className={cn('text-right text-base tabular-nums', rendClase(l.rendimiento))}>
-                        {l.rendimiento != null ? `${l.rendimiento.toLocaleString('es-CO')} %` : '—'}
+                        {l.rendimiento != null ? `${l.rendimiento.toLocaleString('en-US')} %` : '—'}
                       </td>
                       <td>
                         <div className="flex items-center gap-3">
@@ -903,7 +903,7 @@ function OrdenesTab({
                       <Dato label="Kg canal">{kg(l.pesoCanalKg ?? 0)}</Dato>
                       <Dato label="Rendimiento">
                         <span className={rendClase(l.rendimiento)}>
-                          {l.rendimiento != null ? `${l.rendimiento.toLocaleString('es-CO')} %` : '—'}
+                          {l.rendimiento != null ? `${l.rendimiento.toLocaleString('en-US')} %` : '—'}
                         </span>
                       </Dato>
                     </div>

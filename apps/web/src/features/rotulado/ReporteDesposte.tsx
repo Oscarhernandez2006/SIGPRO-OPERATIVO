@@ -16,7 +16,7 @@ import {
 import { Mensaje } from './ui';
 
 const kg = (n: number) =>
-  n.toLocaleString('es-CO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 const COLUMNAS = ['Código', 'Producto', 'Empaque', 'Conservación', 'Piezas', 'Canast.', 'Bruto (kg)', 'Tara (kg)', 'Neto (kg)'];
 

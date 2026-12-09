@@ -17,7 +17,7 @@ import { generarEtiquetaDesposteZpl, obtenerLogoEtiquetaZpl } from './etiqueta-d
 import { FieldBox, SIN_IMPRESORA, useImpresoraEtiquetas } from './ui';
 
 const kg = (n: number) =>
-  n.toLocaleString('es-CO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 const fecha = (iso: string | null) => (iso ? iso.split('-').reverse().join('/') : '—');
 

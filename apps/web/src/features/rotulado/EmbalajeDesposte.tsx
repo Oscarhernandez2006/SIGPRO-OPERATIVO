@@ -57,7 +57,7 @@ function sumarDias(iso: string, dias: number) {
 }
 
 const kg = (n: number) =>
-  n.toLocaleString('es-CO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 /**
  * Etiquetas al cerrar una canastilla, siempre 2 iguales:

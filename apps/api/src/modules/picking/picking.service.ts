@@ -84,7 +84,7 @@ const pickingActivo: Prisma.PickingWhereInput = {
 };
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
-const fmtKg = (n: number) => n.toLocaleString('es-CO', { minimumFractionDigits: 1, maximumFractionDigits: 2 });
+const fmtKg = (n: number) => n.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 2 });
 const texto = (v: string | null | undefined) => v?.trim() || null;
 
 export { nombrePreorden };

@@ -20,7 +20,7 @@ import {
   type TipoPicking,
 } from './picking-api';
 
-const kg = (n: number) => n.toLocaleString('es-CO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const kg = (n: number) => n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 const mensajeApi = (err: unknown, porDefecto: string) => {
   if (err instanceof Error && !isAxiosError(err)) return err.message;
@@ -204,7 +204,7 @@ function Lista({
       <div className="flex flex-wrap items-center gap-3">
         <div className="mr-auto">
           <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Avance de la orden</p>
-          <p className="text-2xl font-bold tabular-nums sm:text-3xl">{p?.porcentaje == null ? '—' : `${p.porcentaje.toLocaleString('es-CO')}%`}</p>
+          <p className="text-2xl font-bold tabular-nums sm:text-3xl">{p?.porcentaje == null ? '—' : `${p.porcentaje.toLocaleString('en-US')}%`}</p>
           {!!p?.kgPedidos && <p className="text-xs text-muted-foreground">{kg(p.kgPedidos)} kg pedidos</p>}
         </div>
         <input
@@ -273,7 +273,7 @@ function Lista({
                 </div>
                 <div className="mr-auto w-24 text-left sm:mr-0 sm:text-right">
                   <p className={cn('text-xl font-bold tabular-nums', completa && 'text-emerald-700')}>
-                    {pre.porcentaje == null ? '—' : `${pct.toLocaleString('es-CO')}%`}
+                    {pre.porcentaje == null ? '—' : `${pct.toLocaleString('en-US')}%`}
                   </p>
                   <p className="text-xs text-muted-foreground">{kg(pre.kgAlistados)} kg</p>
                 </div>

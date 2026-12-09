@@ -59,7 +59,7 @@ function estadoLote(l: PielLote) {
 }
 
 function kg(n: number) {
-  return n.toLocaleString('es-CO', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  return n.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 }
 
 function hora(iso: string | null) {

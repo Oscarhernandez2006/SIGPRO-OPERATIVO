@@ -12,7 +12,7 @@ export const DIFERENCIA_ARRUME = 'DIFERENCIA_ARRUME';
 export type OrdenArrume = { canalDispatchOrderId: string } | { transferOrderId: string };
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
-const fmtKg = (n: number) => n.toLocaleString('es-CO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const fmtKg = (n: number) => n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 const lineaSelect = {
   id: true,

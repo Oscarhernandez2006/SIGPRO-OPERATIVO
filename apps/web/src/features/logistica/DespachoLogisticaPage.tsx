@@ -51,7 +51,7 @@ const CONFIG: Record<
 type Vista = 'ordenes' | 'despacho' | 'totales';
 
 const num = (n: number, dec = 1) =>
-  n.toLocaleString('es-CO', { minimumFractionDigits: dec, maximumFractionDigits: dec });
+  n.toLocaleString('en-US', { minimumFractionDigits: dec, maximumFractionDigits: dec });
 
 const CONFIG_POSTA: ConfigRegistroProductos<OrdenDespachoCanales> = {
   icono: Beef,

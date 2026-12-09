@@ -77,7 +77,7 @@ function kg(n: number | null | undefined) {
   });
 }
 function pct(n: number) {
-  return `${n.toLocaleString('es-CO', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
+  return `${n.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
 }
 // Merma positiva = el animal perdió peso; negativa = ganó.
 function MermaValor({
@@ -613,7 +613,7 @@ export function PesoEnPiePage() {
 
   async function confirmarPromediado(grupos: { tipoAnimal: string; cantidad: number }[]) {
     if (!guiaCamionId || !promediadoDatos) return;
-    const kg2 = (n: number) => n.toLocaleString('es-CO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const kg2 = (n: number) => n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     try {
       const r = await promediar.mutateAsync({
         pesoCamionId: guiaCamionId,
@@ -1311,7 +1311,7 @@ function PromediadoDialog({
   );
   const asignados = Object.values(cant).reduce((s, n) => s + n, 0);
   const restan = pendientes - asignados;
-  const kg2 = (n: number) => n.toLocaleString('es-CO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const kg2 = (n: number) => n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const cambiar = (t: string, d: number) =>
     setCant((c) => {
       const v = Math.max(0, (c[t] ?? 0) + d);

@@ -9,7 +9,7 @@ import { formatReferencia, type PesoCamionGuia } from './api';
 function kg(n: number | null) {
   return n == null
     ? '—'
-    : `${n.toLocaleString('es-CO', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} kg`;
+    : `${n.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} kg`;
 }
 
 function Placa({ placa }: { placa: string | null }) {

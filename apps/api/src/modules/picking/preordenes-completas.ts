@@ -53,7 +53,7 @@ export async function exigirPreordenesCompletas(
       statusCode: 400,
       error: PREORDENES_INCOMPLETAS,
       message: `Hay ${incompletas.length} pre-orden(es) sin alistar al 100 %: ${incompletas
-        .map((p) => `${p.nombre} (${p.porcentaje.toLocaleString('es-CO')} %)`)
+        .map((p) => `${p.nombre} (${p.porcentaje.toLocaleString('en-US')} %)`)
         .join(', ')}. Para cerrar se requiere la clave del supervisor.`,
       preordenes: incompletas,
     });

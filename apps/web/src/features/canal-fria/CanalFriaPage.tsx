@@ -81,7 +81,7 @@ export const PIEZA_LABEL: Record<ItemDespacho['pieza'], string> = {
 };
 
 const num = (n: number, dec = 1) =>
-  n.toLocaleString('es-CO', { minimumFractionDigits: dec, maximumFractionDigits: dec });
+  n.toLocaleString('en-US', { minimumFractionDigits: dec, maximumFractionDigits: dec });
 
 /** Pestaña REGISTRO: piezas que salieron de cava hacia la orden y totales contra su peso en caliente. */
 export function RegistroTab({

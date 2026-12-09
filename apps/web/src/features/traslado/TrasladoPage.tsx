@@ -67,7 +67,7 @@ const otroLote = (i: Pick<ItemTraslado, 'lote' | 'loteEsperado'>) =>
 const codigoLimpio = (c: string) => c.toUpperCase().replace(/[^0-9A-Z]/g, '');
 
 const kg = (n: number) =>
-  n.toLocaleString('es-CO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 const mensajeApi = (err: unknown, porDefecto: string) => {
   const m = isAxiosError(err) ? err.response?.data?.message : null;
@@ -903,7 +903,7 @@ export function RegistroProductosPage<O extends OrdenRegistro>({
           {!!picking.data?.preordenes.length && (
             <span className="rounded-md bg-muted px-1.5 text-sm tabular-nums">
               {picking.data.preordenes.length}
-              {picking.data.porcentaje != null ? ` · ${picking.data.porcentaje.toLocaleString('es-CO')}%` : ''}
+              {picking.data.porcentaje != null ? ` · ${picking.data.porcentaje.toLocaleString('en-US')}%` : ''}
             </span>
           )}
         </Button>
@@ -1481,7 +1481,7 @@ export function RegistroProductosPage<O extends OrdenRegistro>({
                   <li key={p.id} className="flex items-center justify-between gap-3">
                     <span className="truncate font-semibold uppercase text-foreground">{p.nombre}</span>
                     <span className="shrink-0 font-bold tabular-nums text-red-600">
-                      {(p.porcentaje ?? 0).toLocaleString('es-CO')} %
+                      {(p.porcentaje ?? 0).toLocaleString('en-US')} %
                     </span>
                   </li>
                 ))}
