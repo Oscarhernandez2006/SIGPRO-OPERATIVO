@@ -10,7 +10,7 @@ import { printRaw } from '@/lib/device';
 import { usePermiso } from '@/lib/permisos';
 import { cn, plantToday as today, soloDecimal } from '@/lib/utils';
 import { useBodegas, type Tienda } from '../clientes/api';
-import type { ProductoAsignado } from '../conservacion/api';
+import { codigoCliente, nombreCliente, type ProductoAsignado } from '../conservacion/api';
 import { useDevice } from '../device/device-context';
 import {
   formatOC,
@@ -108,7 +108,7 @@ export function zplEtiquetaAcond(e: EtiquetaAcond, ocNumber: number, logo: strin
 /** Etiqueta de la canastilla cerrada (al vacío): unds, neto total, tara y bruto. */
 export function zplCanastillaAcond(
   c: CanastillaAcond,
-  producto: { codigo: string; nombre: string },
+  producto: { codigo: string; nombre: string; plu?: string | null; refPluSku?: string | null },
   ocNumber: number,
   logo: string,
   copias = 1,
@@ -119,8 +119,8 @@ export function zplCanastillaAcond(
       tienda: c.tiendaCodigo,
       tiendaNombre: c.tiendaNombre,
       lote: formatOC(ocNumber),
-      productoCodigo: producto.codigo,
-      productoNombre: producto.nombre,
+      productoCodigo: codigoCliente(producto),
+      productoNombre: nombreCliente(producto),
       empaque: c.datos.empaque,
       pieza: c.unds,
       netoKg: c.netoKg,
@@ -438,7 +438,7 @@ export function EmbalajeAcondicionamiento({
             <div className="min-w-0">
               <div className="truncate text-xl font-bold uppercase">{producto.nombre}</div>
               <div className="text-sm text-muted-foreground">
-                Código <span className="tabular-nums">{producto.codigo}</span> · Lote{' '}
+                {producto.plu ? 'PLU' : 'Código'} <span className="tabular-nums">{codigoCliente(producto)}</span> · Lote{' '}
                 <span className="tabular-nums">{formatOC(orden.ocNumber)}</span>
               </div>
             </div>

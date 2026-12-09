@@ -69,6 +69,7 @@ export class ConservacionService {
         productId: true,
         tipo: true,
         refPluSku: true,
+        plu: true,
         refrigeradoDias: true,
         refrigeradoTemp: true,
         congeladoDias: true,
@@ -112,6 +113,7 @@ export class ConservacionService {
       select: {
         tipo: true,
         refPluSku: true,
+        plu: true,
         refrigeradoDias: true,
         refrigeradoTemp: true,
         congeladoDias: true,
@@ -136,6 +138,7 @@ export class ConservacionService {
       data: {
         ...dto,
         ...(dto.refPluSku !== undefined && { refPluSku: dto.refPluSku || null }),
+        ...(dto.plu !== undefined && { plu: dto.plu?.trim() || null }),
       },
     });
     if (!r.count) throw new NotFoundException('El producto no está asignado a este cliente.');

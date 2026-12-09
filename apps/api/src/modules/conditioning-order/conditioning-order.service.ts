@@ -9,6 +9,7 @@ import { DispatchOrderStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { normalizarCodigoBarras, siguienteCodigoEstacion } from '../../common/codigo-barras';
 import { abiertaDeEstacion, estacionDe, validarDuenoCanastilla } from '../../common/canastilla-estacion';
+import { vistaGlobal, vistaProductosCliente, type VistaCliente } from '../../common/producto-cliente';
 import type { AuthContext } from '../../common/auth/auth-context';
 import {
   CreateConditioningOrderDto,
@@ -127,7 +128,7 @@ export class ConditioningOrderService {
   }
 
   /** Lo trasladado en la OT de la orden (materia prima del acondicionamiento), con su origen. */
-  private async origen(transferOrderId: string) {
+  private async origen(transferOrderId: string, clienteId?: string | null) {
     const items = await this.prisma.transferOrderItem.findMany({
       where: { transferOrderId },
       orderBy: { createdAt: 'asc' },
@@ -136,7 +137,7 @@ export class ConditioningOrderService {
         unds: true,
         netoKg: true,
         productId: true,
-        product: { select: { codigo: true, nombre: true } },
+        product: { select: { id: true, codigo: true, nombre: true } },
         etiqueta: {
           select: { fechaSacrificio: true, productionOrder: { select: { opNumber: true } } },
         },
@@ -154,12 +155,13 @@ export class ConditioningOrderService {
         },
       },
     });
+    const ver = await vistaProductosCliente(this.prisma, clienteId, items.map((i) => i.productId));
     return items.map((i) => ({
       codigo: i.codigo,
       tipo: i.canastilla ? ('canastilla' as const) : ('pieza' as const),
       productId: i.productId,
-      productoCodigo: i.product.codigo,
-      productoNombre: i.product.nombre,
+      productoCodigo: ver(i.product).codigo,
+      productoNombre: ver(i.product).nombre,
       unds: i.unds,
       netoKg: Number(i.netoKg),
       opNumber: i.etiqueta?.productionOrder.opNumber ?? i.canastilla?.productionOrder.opNumber ?? null,
@@ -171,7 +173,7 @@ export class ConditioningOrderService {
   async resumen(ctx: AuthContext, id: string) {
     const oc = await this.orden(ctx, id);
     const [origen, producidos] = await Promise.all([
-      this.origen(oc.transferOrderId),
+      this.origen(oc.transferOrderId, oc.clienteId),
       this.prisma.acondicionamientoEtiqueta.groupBy({
         by: ['productId'],
         where: { conditioningOrderId: oc.id, deletedAt: null },
@@ -203,6 +205,7 @@ export class ConditioningOrderService {
           select: { id: true, codigo: true, nombre: true },
         })
       : [];
+    const ver = await vistaProductosCliente(this.prisma, oc.clienteId, productos.map((p) => p.id));
     const recibidoKg = round(origen.reduce((s, i) => s + i.netoKg, 0));
     const procesadoKg = round(producidos.reduce((s, p) => s + Number(p._sum.netoKg ?? 0), 0));
     const mermaKg = round(recibidoKg - procesadoKg);
@@ -225,9 +228,10 @@ export class ConditioningOrderService {
       productos: producidos
         .map((p) => {
           const prod = productos.find((x) => x.id === p.productId);
+          const vista = prod ? ver(prod) : null;
           return {
-            productoCodigo: prod?.codigo ?? '',
-            productoNombre: prod?.nombre ?? '',
+            productoCodigo: vista?.codigo ?? '',
+            productoNombre: vista?.nombre ?? '',
             unds: p._count._all,
             netoKg: round(Number(p._sum.netoKg ?? 0)),
           };
@@ -241,13 +245,14 @@ export class ConditioningOrderService {
   }
 
   async etiquetas(ctx: AuthContext, id: string, productId?: string) {
-    await this.orden(ctx, id);
+    const oc = await this.orden(ctx, id);
     const rows = await this.prisma.acondicionamientoEtiqueta.findMany({
       where: { conditioningOrderId: id, deletedAt: null, ...(productId ? { productId } : {}) },
       orderBy: { createdAt: 'desc' },
       select: etiquetaSelect,
     });
-    return rows.map(etiquetaDto);
+    const ver = await vistaProductosCliente(this.prisma, oc.clienteId, rows.map((r) => r.product.id));
+    return rows.map((r) => etiquetaDto(r, ver));
   }
 
   /** Etiqueta el producto nuevo: el servidor asigna la pieza y el código de barras. */
@@ -331,7 +336,7 @@ export class ConditioningOrderService {
           select: etiquetaSelect,
         });
       });
-      return etiquetaDto(creada);
+      return etiquetaDto(creada, await vistaProductosCliente(this.prisma, oc.clienteId, [creada.product.id]));
     } catch (err) {
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
         throw new ConflictException('La etiqueta ya está registrada; intenta de nuevo.');
@@ -599,6 +604,7 @@ export class ConditioningOrderService {
     const ordenSelect = {
       select: {
         ocNumber: true,
+        clienteId: true,
         transferOrderId: true,
         transferOrder: { select: { otNumber: true } },
         cliente: { select: { concepto: true, nit: true } },
@@ -629,14 +635,16 @@ export class ConditioningOrderService {
     let base: ReturnType<typeof etiquetaDto> & { canastilla: { numero: number; unds: number } | null };
     let orden: Prisma.ConditioningOrderGetPayload<typeof ordenSelect>;
     if (e) {
-      base = { ...etiquetaDto(e), canastilla: null };
+      const ver = await vistaProductosCliente(this.prisma, e.conditioningOrder.clienteId, [e.product.id]);
+      base = { ...etiquetaDto(e, ver), canastilla: null };
       orden = e.conditioningOrder;
     } else if (c) {
       if (!c.cerradaAt) throw new BadRequestException(`La canastilla N.º ${c.numero} aún no está cerrada.`);
       if (!c.etiquetas[0]) throw new BadRequestException(`La canastilla N.º ${c.numero} no tiene paquetes.`);
       const unds = c.unds ?? 0;
+      const ver = await vistaProductosCliente(this.prisma, c.conditioningOrder.clienteId, [c.etiquetas[0].product.id]);
       base = {
-        ...etiquetaDto(c.etiquetas[0]),
+        ...etiquetaDto(c.etiquetas[0], ver),
         id: c.id,
         codigo: c.codigo,
         pieza: unds,
@@ -652,7 +660,7 @@ export class ConditioningOrderService {
     } else {
       throw new NotFoundException('No se encontró la etiqueta (o fue borrada).');
     }
-    const origen = await this.origen(orden.transferOrderId);
+    const origen = await this.origen(orden.transferOrderId, orden.clienteId);
     return {
       ...base,
       ocNumber: orden.ocNumber,
@@ -764,13 +772,16 @@ const etiquetaSelect = {
   canastilla: { select: { numero: true, cerradaAt: true } },
 } as const;
 
-const etiquetaDto = (e: Prisma.AcondicionamientoEtiquetaGetPayload<{ select: typeof etiquetaSelect }>) => ({
+const etiquetaDto = (
+  e: Prisma.AcondicionamientoEtiquetaGetPayload<{ select: typeof etiquetaSelect }>,
+  ver: VistaCliente = vistaGlobal,
+) => ({
   id: e.id,
   pieza: e.pieza,
   codigo: e.codigo,
   productId: e.product.id,
-  productoCodigo: e.product.codigo,
-  productoNombre: e.product.nombre,
+  productoCodigo: ver(e.product).codigo,
+  productoNombre: ver(e.product).nombre,
   tiendaId: e.tienda.id,
   tiendaCodigo: e.tienda.codigo,
   tiendaNombre: e.tienda.nombre,

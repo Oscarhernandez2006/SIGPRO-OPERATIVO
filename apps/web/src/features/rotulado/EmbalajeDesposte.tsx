@@ -11,7 +11,7 @@ import { printRaw } from '@/lib/device';
 import { usePermiso } from '@/lib/permisos';
 import { cn, plantToday as today, soloDecimal } from '@/lib/utils';
 import { useBodegas } from '../clientes/api';
-import type { ProductoAsignado } from '../conservacion/api';
+import { codigoCliente, nombreCliente, type ProductoAsignado } from '../conservacion/api';
 import { useItemsDespacho } from '../canal-fria/api';
 import { useAuth } from '../auth/auth-context';
 import { useDevice } from '../device/device-context';
@@ -278,8 +278,8 @@ export function EmbalajeDesposte({
         tienda: c.tiendaCodigo,
         tiendaNombre: c.tiendaNombre,
         lote: formatOP(orden.opNumber),
-        productoCodigo: producto.codigo,
-        productoNombre: producto.nombre,
+        productoCodigo: codigoCliente(producto),
+        productoNombre: nombreCliente(producto),
         empaque: c.datos.empaque,
         pieza: c.unds,
         netoKg: c.netoKg,
@@ -340,8 +340,8 @@ export function EmbalajeDesposte({
         tienda: e.tiendaCodigo,
         tiendaNombre: e.tiendaNombre,
         lote: formatOP(orden.opNumber),
-        productoCodigo: producto.codigo,
-        productoNombre: producto.nombre,
+        productoCodigo: codigoCliente(producto),
+        productoNombre: nombreCliente(producto),
         empaque: e.empaque,
         pieza: e.pieza,
         netoKg: e.netoKg,
@@ -482,8 +482,8 @@ export function EmbalajeDesposte({
           tienda: tiendaCodigo,
           tiendaNombre: estado?.tiendas.find((t) => t.tiendaId === tiendaId)?.nombre,
           lote: formatOP(orden.opNumber),
-          productoCodigo: producto.codigo,
-          productoNombre: producto.nombre,
+          productoCodigo: codigoCliente(producto),
+          productoNombre: nombreCliente(producto),
           empaque: alVacio ? 'AL VACIO' : 'A GRANEL',
           pieza,
           netoKg,
@@ -586,7 +586,7 @@ export function EmbalajeDesposte({
             <div className="min-w-0">
               <div className="truncate text-xl font-bold uppercase">{producto.nombre}</div>
               <div className="text-sm text-muted-foreground">
-                Código <span className="tabular-nums">{producto.codigo}</span> · Lote{' '}
+                {producto.plu ? 'PLU' : 'Código'} <span className="tabular-nums">{codigoCliente(producto)}</span> · Lote{' '}
                 <span className="tabular-nums">{formatOP(orden.opNumber)}</span>
               </div>
             </div>

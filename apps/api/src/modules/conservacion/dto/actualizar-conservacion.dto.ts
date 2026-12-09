@@ -26,6 +26,13 @@ export class ActualizarConservacionDto {
   @MaxLength(60)
   refPluSku?: string;
 
+  /** PLU propio del cliente (vacío = usa el código global del producto). */
+  @IsOptional()
+  @Transform(limpiar)
+  @IsString()
+  @MaxLength(30)
+  plu?: string;
+
   @IsOptional()
   @IsInt()
   @Min(0)

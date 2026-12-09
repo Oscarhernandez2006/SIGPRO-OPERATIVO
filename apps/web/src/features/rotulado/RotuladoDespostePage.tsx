@@ -105,6 +105,7 @@ export function ProductosLista({
         !q ||
         normalizar(p.nombre).includes(q) ||
         p.codigo.includes(q) ||
+        (p.plu ?? '').includes(q) ||
         normalizar(p.refPluSku ?? '').includes(q),
     )
     .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
@@ -198,7 +199,7 @@ export function ProductosLista({
                     {a?.completo && <Check className="size-4 shrink-0" />}
                   </span>
                   <span className={cn('text-xs font-normal tabular-nums', seleccionado?.id === p.id ? 'text-primary-foreground/80' : 'text-muted-foreground')}>
-                    {p.codigo}
+                    {p.plu ? `${p.plu} · ${p.codigo}` : p.codigo}
                   </span>
                   {(otras.length > 0 || (enProceso && a?.tiendaActual)) && (
                     <span className="mt-1 flex w-full flex-wrap items-center gap-x-2 text-[11px] font-semibold normal-case leading-tight">

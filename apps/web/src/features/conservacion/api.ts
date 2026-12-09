@@ -14,7 +14,10 @@ export const TIPOS_CONSERVACION = ['TERMINADO', 'EN PROCESO', 'MATERIA PRIMA', '
 
 export interface DatosConservacion {
   tipo: string;
+  /** Nombre con que el cliente conoce el producto (sale en su etiqueta e informes). */
   refPluSku: string | null;
+  /** PLU propio del cliente; null = el código global del producto. */
+  plu: string | null;
   refrigeradoDias: number;
   refrigeradoTemp: string;
   congeladoDias: number;
@@ -23,6 +26,12 @@ export interface DatosConservacion {
   piezasPorCanal: number;
   undsPorCaja: number;
 }
+
+/** Código que ve el cliente en etiquetas e informes: su PLU o, si no tiene, el código global. */
+export const codigoCliente = (p: { codigo: string; plu?: string | null }) => p.plu?.trim() || p.codigo;
+
+/** Nombre que ve el cliente: el suyo (Ref PLU/SKU) o el global del producto. */
+export const nombreCliente = (p: { nombre: string; refPluSku?: string | null }) => p.refPluSku?.trim() || p.nombre;
 
 export interface ProductoAsignado extends DatosConservacion {
   id: string;

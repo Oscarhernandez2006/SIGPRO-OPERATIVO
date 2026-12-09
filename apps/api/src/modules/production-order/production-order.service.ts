@@ -10,6 +10,7 @@ import { verificarPinSupervisor } from '../../common/auth/supervisor-pin';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { AuthContext } from '../../common/auth/auth-context';
 import { agruparCanales, piezaRecibida } from '../../common/canales-traslado';
+import { vistaProductosCliente } from '../../common/producto-cliente';
 import { abiertaDeEstacion, estacionDe, validarDuenoCanastilla } from '../../common/canastilla-estacion';
 import {
   estacionParaCodigo,
@@ -684,7 +685,7 @@ export class ProductionOrderService {
     const whereCanastilla: Prisma.RotuladoCanastillaWhereInput | null =
       tipo === 'canastilla' ? { codigo: valor } : null;
     const ordenSelect = {
-      select: { opNumber: true, cliente: { select: { concepto: true, nit: true } } },
+      select: { opNumber: true, clienteId: true, cliente: { select: { concepto: true, nit: true } } },
     } as const;
 
     if (whereCanastilla) {
@@ -699,16 +700,18 @@ export class ProductionOrderService {
       }
       const product = await this.prisma.product.findUniqueOrThrow({
         where: { id: c.productId },
-        select: { codigo: true, nombre: true },
+        select: { id: true, codigo: true, nombre: true },
       });
+      const ver = await vistaProductosCliente(this.prisma, c.productionOrder.clienteId, [product.id]);
+      const vista = ver(product);
       return {
         tipo: 'canastilla' as const,
         codigo: dto.codigo,
         opNumber: c.productionOrder.opNumber,
         cliente: c.productionOrder.cliente.concepto,
         clienteNit: c.productionOrder.cliente.nit,
-        productoCodigo: product.codigo,
-        productoNombre: product.nombre,
+        productoCodigo: vista.codigo,
+        productoNombre: vista.nombre,
         canastillaNumero: dto.numero,
         tiendaCodigo: dto.tiendaCodigo,
         tiendaNombre: dto.tiendaNombre,
@@ -726,19 +729,20 @@ export class ProductionOrderService {
       select: {
         ...etiquetaSelect,
         productionOrder: ordenSelect,
-        product: { select: { codigo: true, nombre: true } },
+        product: { select: { id: true, codigo: true, nombre: true } },
       },
     });
     if (!e) throw new NotFoundException('No se encontró la etiqueta (o fue borrada).');
     const d = etiquetaDto(e);
+    const vista = (await vistaProductosCliente(this.prisma, e.productionOrder.clienteId, [e.product.id]))(e.product);
     return {
       tipo: 'pieza' as const,
       codigo: d.codigo,
       opNumber: e.productionOrder.opNumber,
       cliente: e.productionOrder.cliente.concepto,
       clienteNit: e.productionOrder.cliente.nit,
-      productoCodigo: e.product.codigo,
-      productoNombre: e.product.nombre,
+      productoCodigo: vista.codigo,
+      productoNombre: vista.nombre,
       canastillaNumero: d.canastillaNumero,
       tiendaCodigo: d.tiendaCodigo,
       tiendaNombre: d.tiendaNombre,
@@ -759,6 +763,10 @@ export class ProductionOrderService {
 
   /** Reporte de Rotulado: todas las etiquetas vigentes de la orden con sus datos completos. */
   async reporteRotulado(ctx: AuthContext, productionOrderId: string) {
+    const orden = await this.prisma.productionOrder.findFirst({
+      where: { id: productionOrderId, plantId: ctx.plantId },
+      select: { clienteId: true },
+    });
     const rows = await this.prisma.rotuladoEtiqueta.findMany({
       where: { plantId: ctx.plantId, productionOrderId, deletedAt: null },
       orderBy: { createdAt: 'desc' },
@@ -767,7 +775,7 @@ export class ProductionOrderService {
         procesadoPara: true,
         impresa: true,
         estacion: true,
-        product: { select: { codigo: true, nombre: true } },
+        product: { select: { id: true, codigo: true, nombre: true } },
         bodega: { select: { code: true, nombre: true } },
         createdBy: { select: { fullName: true } },
         traslado: { select: { transferOrder: { select: { otNumber: true } } } },
@@ -780,10 +788,11 @@ export class ProductionOrderService {
         },
       },
     });
+    const ver = await vistaProductosCliente(this.prisma, orden?.clienteId, rows.map((e) => e.product.id));
     return rows.map((e) => ({
       ...etiquetaDto(e),
-      productoCodigo: e.product.codigo,
-      productoNombre: e.product.nombre,
+      productoCodigo: ver(e.product).codigo,
+      productoNombre: ver(e.product).nombre,
       bodega: e.bodega ? `${e.bodega.code} - ${e.bodega.nombre}` : null,
       procesadoPara: e.procesadoPara,
       impresa: e.impresa,
