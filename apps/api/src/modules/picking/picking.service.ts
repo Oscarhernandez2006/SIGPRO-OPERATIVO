@@ -8,6 +8,7 @@ import {
 import { DispatchOrderStatus, PickingStatus, Prisma, UserRole } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { AuthContext } from '../../common/auth/auth-context';
+import { CODIGO_BARRAS_RE } from '../../common/codigo-barras';
 import { DespachoPostaService } from '../canal-dispatch-order/despacho-posta.service';
 import { TransferOrderService } from '../transfer-order/transfer-order.service';
 import type { AgregarPickingDto, GuardarPreordenDto, ImportarOrdenesCompraDto } from './picking.dto';
@@ -20,8 +21,8 @@ export type TipoPicking = (typeof TIPOS_PICKING)[number];
 type Db = Prisma.TransactionClient;
 type Orden = { id: string; numero: string; status: DispatchOrderStatus; clienteId: string; tiendaId?: string | null };
 
-// Código de barras de 8 dígitos (pieza o canastilla de Rotulado), único válido en traslado.
-const CODIGO_TRASLADO = /^[1-9]\d{7}$/;
+// Código de barras de pieza o canastilla de Rotulado/Acondicionamiento, único válido en traslado.
+const CODIGO_TRASLADO = CODIGO_BARRAS_RE;
 
 const itemSelect = {
   id: true,

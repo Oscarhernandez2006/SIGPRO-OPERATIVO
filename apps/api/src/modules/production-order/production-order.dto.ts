@@ -15,6 +15,7 @@ import {
   MaxLength,
   Min,
 } from 'class-validator';
+import { CODIGO_BARRAS_RE } from '../../common/codigo-barras';
 
 export class CreateProductionOrderDto {
   @IsUUID()
@@ -148,9 +149,9 @@ export class GuardarEtiquetaDto {
   @Max(999999)
   pieza!: number;
 
-  /** Código de barras de 8 dígitos entregado por `etiquetas/reservar`. */
+  /** Código de barras entregado por `etiquetas/reservar` (OP{orden}{estación}{pesada}; los anteriores, 8 dígitos). */
   @IsString()
-  @Matches(/^[1-9]\d{7}$/, { message: 'El código de barras debe tener 8 dígitos.' })
+  @Matches(CODIGO_BARRAS_RE, { message: 'Código de barras no válido.' })
   codigo!: string;
 
   @Type(() => Number)

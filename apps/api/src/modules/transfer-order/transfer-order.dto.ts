@@ -15,9 +15,10 @@ import {
   Min,
   MinLength,
 } from 'class-validator';
+import { CODIGO_BARRAS_RE } from '../../common/codigo-barras';
 
-// Código de barras de 8 dígitos (pieza o canastilla de Rotulado).
-const CODIGO = /^[1-9]\d{7}$/;
+// Código de barras de pieza o canastilla (Rotulado o Acondicionamiento).
+const CODIGO = CODIGO_BARRAS_RE;
 
 export class BuscarEtiquetaTrasladoDto {
   @IsString()
