@@ -368,11 +368,13 @@ export function generarEtiquetaDesposteZpl(datos: EtiquetaDesposteDatos, logo: s
         return `^FO${e.x},${e.y}^BY${e.modulo},2,${e.alto}^BCN,${e.alto},N,N,N^FD${e.subconjuntoC ? '>;' : ''}${e.valor}^FS`;
     }
   });
-  // Solo contenido: sin comandos de configuración de la impresora (^PW, ^LL,
-  // ^LH…), que se ajusta a mano en la propia impresora.
+  // Solo contenido más el ancho de la etiqueta (^PW): si la impresora quedó con otro
+  // ancho (p. ej. tras una etiqueta de prueba o de otro programa) todo saldría corrido.
+  // Lo demás (^LL, ^LH, sensor…) se ajusta a mano en la propia impresora.
   return [
     '^XA',
     '^CI28',
+    `^PW${TAMANO_ETIQUETA}`,
     ...zpl,
     // ^PQ: la impresora repite la misma etiqueta (p. ej. canastilla: una para la bolsa y otra para la canastilla).
     ...(copias > 1 ? [`^PQ${copias},0,1,Y`] : []),

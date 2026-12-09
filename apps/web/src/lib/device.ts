@@ -523,20 +523,24 @@ export const ZPL_MANTENIMIENTO = {
   fabrica: '^XA^JUF^XZ',
   /** Oscuridad de impresión 0–30 (se guarda en la impresora). */
   oscuridad: (n: number) => `~SD${String(Math.max(0, Math.min(30, Math.round(n)))).padStart(2, '0')}\n^XA^JUS^XZ`,
-  /** Etiqueta de prueba de calidad: texto, barras y recuadro para ver oscuridad/alineación. */
+  /**
+   * Etiqueta de prueba de calidad: texto, barras y recuadro para ver oscuridad/alineación.
+   * Cabe en 60 mm (480 puntos) y no toca el ancho de impresión (^PW): un ^PW mayor que la
+   * etiqueta se queda en la impresora y corre a la izquierda todo lo que se imprima después.
+   */
   pruebaCalidad: (estacion: string) =>
     [
       '^XA',
       '^CI28',
-      '^PW800',
-      '^FO20,20^GB760,380,3^FS',
-      '^FO40,40^A0N,42,42^FDSIGPRO - PRUEBA DE IMPRESION^FS',
-      `^FO40,95^A0N,28,28^FDEstacion: ${estacion}^FS`,
-      `^FO40,130^A0N,28,28^FD${new Date().toLocaleString('es-CO')}^FS`,
-      '^FO40,175^BY2,3,80^BCN,80,Y,N,N^FD12345678^FS',
-      '^FO520,175^GB200,120,60^FS',
-      '^FO40,300^A0N,24,24^FDTexto pequeno 0123456789 ABCDEFGHIJKLMNOPQRSTUVWXYZ^FS',
-      '^FO40,335^A0N,20,20^FDSi las barras salen claras suba la oscuridad; si se corren, calibre.^FS',
+      '^FO10,10^GB450,300,3^FS',
+      '^FO24,24^A0N,30,30^FDSIGPRO - PRUEBA^FS',
+      `^FO24,62^A0N,22,22^FDEstacion: ${estacion}^FS`,
+      `^FO24,90^A0N,22,22^FD${new Date().toLocaleString('es-CO')}^FS`,
+      '^FO24,125^BY2,3,60^BCN,60,Y,N,N^FD12345678^FS',
+      '^FO330,125^GB110,80,40^FS',
+      '^FO24,225^A0N,18,18^FDTexto pequeno 0123456789 ABCDEFGHIJ^FS',
+      '^FO24,250^A0N,16,16^FDBarras claras: suba oscuridad. Corridas: calibre.^FS',
+      '^FO24,272^A0N,16,16^FDEl recuadro debe salir completo en la etiqueta.^FS',
       '^XZ',
     ].join('\n'),
 } as const;
