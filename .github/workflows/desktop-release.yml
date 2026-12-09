@@ -1,0 +1,69 @@
+# Genera el instalador de Windows de SIGPRO Operativo y lo publica como Release en el repo
+# PLANTA (Oscarhernandez2006/PLANTA). Las estaciones instaladas con la app anterior
+# ("Frigorifico Planta", appId com.frigorifico.planta) miran ese repo con electron-updater al
+# abrir y cada hora: toman este instalador como versión nueva y se actualizan solas. El appId se
+# mantiene igual a propósito (ver apps/desktop/package.json); cambiarlo rompería la actualización.
+#
+# Se ejecuta en cada push a main que toque la app de escritorio o el frontend, o a mano desde
+# la pestaña Actions ("Run workflow").
+name: Publicar app de escritorio
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/desktop/**'
+      - 'apps/web/**'
+      - 'packages/shared/**'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/desktop-release.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-release
+  cancel-in-progress: false
+
+jobs:
+  publicar:
+    runs-on: windows-latest
+    env:
+      # API a la que se conectan las estaciones (HTTP: el certificado del dominio interno no es
+      # válido y Electron rechazaría HTTPS). Se puede cambiar sin tocar el código creando la
+      # variable DESKTOP_API_URL en Settings → Secrets and variables → Actions → Variables.
+      VITE_API_URL: ${{ vars.DESKTOP_API_URL || 'http://operativo.grupo-santacruz.com/api' }}
+      # Versión = 1.1.<número de ejecución>: siempre mayor que las 1.0.x que publicó PLANTA,
+      # así cada publicación es "más nueva" para el actualizador.
+      APP_VERSION: 1.1.${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Instalar pnpm
+        run: npm install -g pnpm@11.25.0
+
+      - name: Instalar dependencias (solo escritorio y frontend)
+        run: pnpm install --frozen-lockfile --filter "@sigpro-operativo/desktop..." --filter "@sigpro-operativo/web..."
+
+      - name: Fijar versión ${{ env.APP_VERSION }}
+        shell: bash
+        run: |
+          node -e "const f='apps/desktop/package.json';const fs=require('fs');const p=JSON.parse(fs.readFileSync(f,'utf8'));p.version=process.env.APP_VERSION;fs.writeFileSync(f,JSON.stringify(p,null,2)+'\n')"
+
+      - name: Compilar paquete compartido
+        run: pnpm --filter @sigpro-operativo/shared build
+
+      - name: Compilar frontend para escritorio
+        run: pnpm --filter @sigpro-operativo/web build:desktop
+
+      - name: Generar instalador y publicar Release en PLANTA
+        run: pnpm --filter @sigpro-operativo/desktop dist:publish
+        env:
+          # Token con permiso de escritura (contents) sobre el repo PLANTA: el GITHUB_TOKEN del
+          # workflow solo alcanza este repo. Se crea en Settings → Secrets → Actions.
+          GH_TOKEN: ${{ secrets.PLANTA_RELEASE_TOKEN }}

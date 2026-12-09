@@ -22,7 +22,7 @@
     "electron-builder": "^25.1.8"
   },
   "build": {
-    "appId": "com.sigpro.operativo",
+    "appId": "com.frigorifico.planta",
     "productName": "SIGPRO Operativo",
     "copyright": "Copyright © 2026 Agropecuaria Santa Cruz",
     "directories": {
@@ -81,7 +81,7 @@
       {
         "provider": "github",
         "owner": "Oscarhernandez2006",
-        "repo": "SIGPRO-OPERATIVO",
+        "repo": "PLANTA",
         "releaseType": "release"
       }
     ]
