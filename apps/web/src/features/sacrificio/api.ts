@@ -10,6 +10,7 @@ export interface SacrificioOrder {
   clienteNit: string | null;
   guias: string[];
   animalCount: number;
+  /** Base del número semanal del animal (la marca de corrales): número = base + sequence. */
   consecutivoBase: number;
   status: OrdenBeneficioStatus;
   insensibilizados: number;

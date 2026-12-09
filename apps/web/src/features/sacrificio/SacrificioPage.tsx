@@ -50,8 +50,8 @@ function hora(iso: string) {
   });
 }
 
-// Turno del animal en el día: consecutivo que sigue entre órdenes (no se
-// reinicia por orden) y vuelve a 1 con el día de planta (5:00 a. m.).
+// Número del animal en la semana: el mismo que se marca en Corrales (últimos
+// 4 dígitos del código AASSTTTT); sigue entre órdenes y vuelve a 1 cada lunes.
 function turnoAnimal(consecutivoBase: number | undefined, sequence: number) {
   return String((consecutivoBase ?? 0) + sequence);
 }
@@ -358,7 +358,7 @@ function DevolverTurnoDialog({
 }: {
   open: boolean;
   evento: SacrificioDetail['eventos'][number] | null;
-  /** Turno diario del animal a devolver. */
+  /** Número semanal (marca) del animal a devolver. */
   turno: string | null;
   pending: boolean;
   onClose: () => void;
