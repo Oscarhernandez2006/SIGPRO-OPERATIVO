@@ -70,13 +70,14 @@ docker compose logs --tail 100 hbbs   # ver quién se registra / errores
 ## 2. Estaciones (Windows): automático con el instalador de SIGPRO
 
 No hay que hacer nada estación por estación. El instalador de SIGPRO Operativo (y cada
-actualización automática) corre elevado y, mediante `apps/desktop/build/installer.nsh` →
-`apps/desktop/rustdesk/instalar.ps1`:
+actualización automática) corre elevado y, mediante `apps/desktop/build/installer.nsh`, lanza en
+segundo plano `apps/desktop/rustdesk/instalar.ps1` (la app abre sin esperar a que termine):
 
-1. Instala RustDesk en silencio (el `.exe` viaja dentro del paquete; `fetch-rustdesk.js` lo
-   descarga al compilar) y deja el servicio `RustDesk` arrancando con Windows.
+1. Instala RustDesk en silencio **solo si no está instalado** (el `.exe` viaja dentro del paquete;
+   `fetch-rustdesk.js` lo descarga al compilar) y deja el servicio `RustDesk` arrancando con
+   Windows. Si la estación ya tiene RustDesk (cualquier versión) no se toca.
 2. Registra la tarea programada **"SIGPRO Operativo - RustDesk"** (corre como SYSTEM, cualquier
-   usuario puede dispararla) que ejecuta `rustdesk/aplicar.ps1`.
+   usuario puede dispararla) que ejecuta `rustdesk/aplicar.ps1`; si ya existe, la deja.
 
 Luego, cada vez que alguien entra a SIGPRO en la estación, la app pide al API
 `GET /estaciones/rustdesk` (con sesión), y si la estación no tiene aplicada esa configuración

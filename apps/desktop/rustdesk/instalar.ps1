@@ -1,8 +1,8 @@
 ﻿<#
-  Lo corre el instalador de SIGPRO Operativo (NSIS, ya elevado) en cada instalación y
+  Lo lanza el instalador de SIGPRO Operativo (NSIS, ya elevado) en segundo plano en cada instalación y
   actualización, desde $INSTDIR\resources\rustdesk. No maneja secretos:
-    1. Instala RustDesk (rustdesk-setup.exe incluido en el paquete) si falta o está viejo, y deja el
-       servicio "RustDesk" arrancando con Windows.
+    1. Instala RustDesk (rustdesk-setup.exe incluido en el paquete) solo si no está instalado, y deja el
+       servicio "RustDesk" arrancando con Windows. Si ya existe (cualquier versión) no lo toca.
     2. Crea la carpeta compartida %ProgramData%\SIGPRO Operativo\rustdesk (los usuarios pueden
        escribir: ahí la app deja la configuración pendiente).
     3. Registra la tarea programada "SIGPRO Operativo - RustDesk" (SYSTEM, bajo demanda, ejecutable
@@ -27,14 +27,24 @@ Log "== instalar.ps1 (recursos: $Recursos) =="
 & icacls.exe $base /grant '*S-1-5-32-545:(OI)(CI)M' /T /Q 2>&1 | Out-Null   # S-1-5-32-545 = Usuarios
 
 # --- 1. RustDesk ------------------------------------------------------------------------------------
+# Instalado = registro (64/32 bits), servicio o ejecutable. Si ya está, NO se reinstala ni se
+# actualiza (eso lo hace RustDesk solo o el técnico): reinstalar en cada actualización de SIGPRO
+# tumbaba la sesión remota y demoraba minutos.
 function VersionInstalada {
-  $reg = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\RustDesk' -ErrorAction SilentlyContinue
-  if ($reg -and $reg.Version) { return [string]$reg.Version }
+  foreach ($k in 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\RustDesk',
+                 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\RustDesk',
+                 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\RustDesk') {
+    $reg = Get-ItemProperty $k -ErrorAction SilentlyContinue
+    if ($reg -and ($reg.DisplayVersion -or $reg.Version)) { return [string]($reg.DisplayVersion, $reg.Version | Where-Object { $_ } | Select-Object -First 1) }
+  }
   if (Test-Path $exe) { return [string](Get-Item $exe).VersionInfo.ProductVersion }
+  $svc = Get-Service -Name $servicio -ErrorAction SilentlyContinue
+  if ($svc) {
+    $ruta = (Get-CimInstance Win32_Service -Filter "Name='$servicio'" -ErrorAction SilentlyContinue).PathName
+    if ($ruta) { $script:exe = ($ruta -replace '^"([^"]+)".*$', '$1') }
+    return 'servicio'
+  }
   return $null
-}
-function MasNueva([string]$a, [string]$b) {
-  try { return [version]($a -replace '[^\d.]', '') -gt [version]($b -replace '[^\d.]', '') } catch { return $a -ne $b }
 }
 
 $setup = Join-Path $Recursos 'rustdesk-setup.exe'
@@ -43,11 +53,12 @@ $versionTxt = Join-Path $Recursos 'version.txt'
 if (Test-Path $versionTxt) { $versionPaquete = (Get-Content $versionTxt -Raw).Trim() }
 $instalada = VersionInstalada
 
-if (-not (Test-Path $setup)) {
-  Log "Sin rustdesk-setup.exe en el paquete; RustDesk instalado: $(if ($instalada) { $instalada } else { 'no' })."
-} elseif (-not $instalada -or ($versionPaquete -and (MasNueva $versionPaquete $instalada))) {
-  Log "Instalando RustDesk $versionPaquete (instalada: $(if ($instalada) { $instalada } else { 'ninguna' }))..."
-  Get-Process -Name 'rustdesk' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+if ($instalada) {
+  Log "RustDesk ya está instalado ($instalada); no se toca (paquete: $versionPaquete)."
+} elseif (-not (Test-Path $setup)) {
+  Log 'Sin rustdesk-setup.exe en el paquete y RustDesk no está instalado.'
+} else {
+  Log "Instalando RustDesk $versionPaquete..."
   # Sin -Wait: el setup con --silent-install no termina (queda como la app de bandeja); se espera
   # a que aparezca el ejecutable instalado y el servicio.
   $procSetup = $null
@@ -57,8 +68,6 @@ if (-not (Test-Path $setup)) {
   Start-Sleep -Seconds 3
   if ($procSetup -and -not $procSetup.HasExited) { Stop-Process -Id $procSetup.Id -Force -ErrorAction SilentlyContinue }
   Log "RustDesk instalado: $(VersionInstalada)"
-} else {
-  Log "RustDesk $instalada ya está al día (paquete: $versionPaquete)."
 }
 
 if (Test-Path $exe) {
@@ -80,7 +89,12 @@ if (Test-Path $exe) {
 }
 
 # --- 2. Tarea programada que aplica la configuración como SYSTEM ---------------------------------
+# Solo se (re)registra si no existe o apunta a otra ruta; en las actualizaciones normales ya está.
 $aplicar = Join-Path $Recursos 'aplicar.ps1'
+$existente = Get-ScheduledTask -TaskName $tarea -ErrorAction SilentlyContinue
+if ($existente -and (($existente.Actions | ForEach-Object { $_.Arguments }) -join ' ') -like "*$aplicar*") {
+  Log "Tarea '$tarea' ya registrada."
+} else {
 try {
   $accion = New-ScheduledTaskAction -Execute 'powershell.exe' `
     -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$aplicar`""
@@ -98,6 +112,7 @@ try {
   Log "Tarea '$tarea' registrada."
 } catch {
   Log "Error registrando la tarea: $($_.Exception.Message)"
+}
 }
 
 # Si la app ya había dejado una configuración pendiente (actualización), aplicarla de una vez.
