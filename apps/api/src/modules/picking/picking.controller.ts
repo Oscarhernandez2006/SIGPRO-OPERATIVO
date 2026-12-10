@@ -127,6 +127,15 @@ export class PickingController {
     return this.arrumes.abierto(user, tipo, ordenId);
   }
 
+  @Get(':tipo/:ordenId/arrumes')
+  listarArrumes(
+    @CurrentUser() user: AuthContext,
+    @Param('tipo') tipo: string,
+    @Param('ordenId', ParseUUIDPipe) ordenId: string,
+  ) {
+    return this.arrumes.listar(user, tipo, ordenId);
+  }
+
   @Post(':tipo/:ordenId/arrume')
   iniciarArrume(
     @CurrentUser() user: AuthContext,
@@ -155,5 +164,16 @@ export class PickingController {
   @Delete('arrumes/:id')
   cancelarArrume(@CurrentUser() user: AuthContext, @Param('id', ParseUUIDPipe) id: string) {
     return this.arrumes.cancelar(user, id);
+  }
+
+  @Patch('arrumes/:id/reabrir')
+  reabrirArrume(@CurrentUser() user: AuthContext, @Param('id', ParseUUIDPipe) id: string) {
+    return this.arrumes.reabrir(user, id);
+  }
+
+  /** Elimina un arrume completo aunque ya esté confirmado (sus canastillas vuelven al inventario). */
+  @Delete('arrumes/:id/completo')
+  eliminarArrume(@CurrentUser() user: AuthContext, @Param('id', ParseUUIDPipe) id: string) {
+    return this.arrumes.eliminar(user, id);
   }
 }

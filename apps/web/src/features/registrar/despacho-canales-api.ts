@@ -172,6 +172,7 @@ export function useProductosPosta(dcId: string | null) {
     queryKey: ['canal-dispatch-orders', dcId, 'productos'],
     queryFn: async () => (await api.get<ItemTraslado[]>(`/canal-dispatch-orders/${dcId}/productos`)).data,
     enabled: !!dcId,
+    refetchInterval: 5000,
   });
 }
 

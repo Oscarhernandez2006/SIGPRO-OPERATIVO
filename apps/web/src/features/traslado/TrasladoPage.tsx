@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { isAxiosError } from 'axios';
 import {
   ArrowLeft,
   Check,
   CheckCircle2,
+  ChevronDown,
   ChevronRight,
   ClipboardList,
   Gauge,
@@ -13,6 +14,7 @@ import {
   LoaderCircle,
   Lock,
   RefreshCw,
+  RotateCcw,
   ScanBarcode,
   Search,
   Trash2,
@@ -41,19 +43,24 @@ import {
   type OrdenTraslado,
 } from '../registrar/orden-traslado-api';
 import { Mensaje } from '../rotulado/ui';
+import { useAuth } from '../auth/auth-context';
 import { SupervisorPinDialog } from '@/components/ui/SupervisorPinDialog';
 import { PreordenesDialog } from '../picking/PreordenesDialog';
 import {
   autorizarCierre,
   useAgregarArrume,
   useArrumeAbierto,
+  useArrumes,
   useCancelarArrume,
+  useEliminarArrume,
   useIniciarArrume,
   useInvalidarArrume,
   usePicking,
+  useReabrirArrume,
   useRepesarArrume,
   useTerminarArrume,
   type Arrume,
+  type ArrumeListado,
   type TipoPicking,
 } from '../picking/picking-api';
 import { CierreDespachoDialog } from '../guias-transporte/components';
@@ -466,12 +473,13 @@ export function RegistroProductosPage<O extends OrdenRegistro>({
   config: ConfigRegistroProductos<O>;
 }) {
   const tipo = config.pickingTipo;
+  const { user } = useAuth();
   const [vista, setVista] = useState<'ordenes' | 'orden'>('ordenes');
   const [orden, setOrden] = useState<O | null>(null);
   // Despacho Posta: arrume en la báscula (tara base + tara de cada etiqueta, salvo cero 0→) y se pistolean sus canastillas.
   const modoPesajeIndividual = Boolean(config.pesajeIndividualPorEtiqueta);
   const pesarAlTrasladar = Boolean(config.pesarAlTrasladar);
-  const [tabPosta, setTabPosta] = useState<'registro' | 'reporte' | 'totales'>('registro');
+  const [tabPosta, setTabPosta] = useState<'registro' | 'reporte' | 'arrumes' | 'totales'>('registro');
   const [loteEscrito, setLoteEscrito] = useState('');
   // Posta: con el modo eliminar activo, cada código pistoleado sale de la orden.
   const [modoEliminar, setModoEliminar] = useState(false);
@@ -489,6 +497,12 @@ export function RegistroProductosPage<O extends OrdenRegistro>({
   const mermaOrdenKg = arrumeQ.data?.mermaKg ?? 0;
   // Arrume vigente para el pistoleo (incluye el recién creado mientras se recarga la consulta).
   const arrumeActual = useRef<Arrume | null>(null);
+  const identidadArrume = `${tipo}:${ordenId}:${user?.id ?? ''}`;
+  const identidadActual = useRef(identidadArrume);
+  if (identidadActual.current !== identidadArrume) {
+    identidadActual.current = identidadArrume;
+    arrumeActual.current = null;
+  }
   if (!arrumeQ.isFetching) arrumeActual.current = arrume;
   const iniciar = useIniciarArrume(tipo, ordenId);
   const repesar = useRepesarArrume(tipo, ordenId);
@@ -496,6 +510,12 @@ export function RegistroProductosPage<O extends OrdenRegistro>({
   const terminar = useTerminarArrume(tipo, ordenId);
   const cancelarArrume = useCancelarArrume(tipo, ordenId);
   const invalidarArrume = useInvalidarArrume(tipo, ordenId);
+  // Pestaña Arrumes: volver a un arrume ya confirmado (se olvidó una canastilla) o eliminarlo completo.
+  const arrumesQ = useArrumes(tipo, orden?.id ?? null, modoPesajeIndividual);
+  const reabrirArrume = useReabrirArrume(tipo, ordenId);
+  const eliminarArrume = useEliminarArrume(tipo, ordenId);
+  const [confirmarEliminarArrume, setConfirmarEliminarArrume] = useState<ArrumeListado | null>(null);
+  const [arrumeDesplegado, setArrumeDesplegado] = useState<string | null>(null);
 
   const [codigo, setCodigo] = useState('');
   // Traslado pesa cada etiqueta: igual que embalaje, nunca se toma un peso inestable.
@@ -509,7 +529,7 @@ export function RegistroProductosPage<O extends OrdenRegistro>({
   // Traslado con pesaje: tara que se descuenta a cada lectura (canastilla/caja) y último registro pesado.
   const [taraTraslado, setTaraTraslado] = useState('0');
   const [ultimoPesado, setUltimoPesado] = useState<ItemTraslado | null>(null);
-  const [alerta, setAlerta] = useState<{ id: number; texto: string; ok?: boolean } | null>(null);
+  const [alerta, setAlerta] = useState<{ id: number; texto: string; ok?: boolean; aviso?: boolean } | null>(null);
   const [alertaDiferencia, setAlertaDiferencia] = useState<string | null>(null);
   const [confirmarQuitar, setConfirmarQuitar] = useState<PorQuitar | null>(null);
   const [confirmarCancelar, setConfirmarCancelar] = useState(false);
@@ -544,7 +564,7 @@ export function RegistroProductosPage<O extends OrdenRegistro>({
   // Posta: Registro = canastillas del arrume abierto; Reporte = las de arrumes ya confirmados (✓).
   const idsArrume = useMemo(() => new Set((arrume?.items ?? []).map((i) => i.id)), [arrume]);
   const listaRegistro = modoPesajeIndividual ? lista.filter((i) => idsArrume.has(i.id)) : lista;
-  const listaReporte = lista.filter((i) => !idsArrume.has(i.id));
+  const listaReporte = modoPesajeIndividual ? lista.filter((i) => i.pendienteArrume === false) : lista.filter((i) => !idsArrume.has(i.id));
   const listaTab = !modoPesajeIndividual
     ? lista
     : tabPosta === 'registro'
@@ -552,6 +572,7 @@ export function RegistroProductosPage<O extends OrdenRegistro>({
       : tabPosta === 'reporte' || tabPosta === 'totales'
         ? listaReporte
         : lista;
+  const listaArrumes = arrumesQ.data ?? [];
   const estibaKg = Number(estiba) || 0;
   const totales = useMemo(
     () => ({
@@ -573,12 +594,16 @@ export function RegistroProductosPage<O extends OrdenRegistro>({
 
   useEffect(() => {
     if (!alerta) return;
-    const t = setTimeout(() => setAlerta(null), 3500);
+    const t = setTimeout(() => setAlerta(null), alerta.aviso ? 6000 : 3500);
     return () => clearTimeout(t);
   }, [alerta]);
 
   function avisar(texto: string, ok = false) {
     setAlerta({ id: Date.now(), texto, ok });
+  }
+
+  function advertir(texto: string) {
+    setAlerta({ id: Date.now(), texto, aviso: true });
   }
 
   function enfocarCodigo() {
@@ -610,6 +635,9 @@ export function RegistroProductosPage<O extends OrdenRegistro>({
         enfocarCodigo();
         return null;
       };
+      if (arrumeQ.isLoading || arrumeQ.isError) {
+        return rechazar(arrumeQ.isError ? 'No se pudo consultar tu arrume. Reintenta antes de pistolear.' : 'Espera a que cargue tu arrume.');
+      }
       let a = arrumeActual.current;
       if (!a) {
         const v = sinBascula ? null : await leerBascula();
@@ -621,7 +649,7 @@ export function RegistroProductosPage<O extends OrdenRegistro>({
         if (v == null) setSinBascula(true);
         try {
           a = await iniciar.mutateAsync({ pesoBrutoKg: 0, taraCanastillaKg: 0, taraEstibaKg: 0 });
-          arrumeActual.current = a;
+          if (identidadActual.current === identidadArrume) arrumeActual.current = a;
         } catch (err) {
           return rechazar(mensajeApi(err, 'No se pudo abrir el arrume sin pesar.'));
         }
@@ -804,7 +832,18 @@ export function RegistroProductosPage<O extends OrdenRegistro>({
         // Registro = arrume en curso; Reporte y Totales = arrumes confirmados (peso con que quedaron).
         const enCurso = tabPosta === 'registro';
         const c = arrumeQ.data?.confirmados;
-        const v = enCurso
+        // Pestaña Arrumes: suma de todos los arrumes de la orden (en báscula y confirmados).
+        const todos = listaArrumes;
+        const v = tabPosta === 'arrumes'
+          ? {
+              canastillas: todos.reduce((s, a) => s + a.canastillas, 0),
+              unds: todos.reduce((s, a) => s + a.items.reduce((u, i) => u + i.unds, 0), 0),
+              tara: todos.reduce((s, a) => s + a.taraTotalKg, 0),
+              neto: todos.reduce((s, a) => s + a.netoEtiquetasKg, 0),
+              bruto: todos.reduce((s, a) => s + a.pesoBrutoKg, 0),
+              merma: todos.reduce((s, a) => s + a.diferenciaKg, 0),
+            }
+          : enCurso
           ? {
               canastillas: arrume?.canastillas ?? 0,
               unds: (arrume?.items ?? []).reduce((s, i) => s + i.unds, 0),
@@ -865,6 +904,28 @@ export function RegistroProductosPage<O extends OrdenRegistro>({
     );
   }
 
+  /**
+   * Pestaña Arrumes: vuelve a abrir un arrume ya confirmado. Queda en la báscula con el peso
+   * bruto y la tara que se le registraron (no se vuelve a pesar) y se le pistolean las que faltaron.
+   */
+  function volverAArrume(a: ArrumeListado) {
+    if (arrume && arrume.canastillas > 0 && arrume.id !== a.id) {
+      return avisar(`Confirma o cancela el arrume N.º ${arrume.numero} que está en la báscula antes de volver al N.º ${a.numero}.`);
+    }
+    reabrirArrume.mutate(a.id, {
+      onSuccess: (r) => {
+        if (identidadActual.current === identidadArrume) arrumeActual.current = r;
+        setEstiba(String(r.taraEstibaKg));
+        setPeso(r.pesoBrutoKg.toFixed(2));
+        setModoEliminar(false);
+        setTabPosta('registro');
+        advertir(`Arrume N.º ${r.numero} de nuevo en la báscula con ${kg(r.pesoBrutoKg)} kg (su peso registrado). Pistolea las canastillas que faltaron y confírmalo.`);
+        enfocarCodigo();
+      },
+      onError: (err) => avisar(mensajeApi(err, 'No se pudo volver al arrume.')),
+    });
+  }
+
   /** Posta: lee la báscula; con un arrume abierto, es su nuevo peso bruto. */
   async function leerBasculaPosta() {
     const v = await leerBascula();
@@ -903,7 +964,7 @@ export function RegistroProductosPage<O extends OrdenRegistro>({
       { pesoBrutoKg: confirmarBruto, taraCanastillaKg: 0, taraEstibaKg: sinPesar ? 0 : estibaKg },
       {
         onSuccess: (a) => {
-          arrumeActual.current = a;
+          if (identidadActual.current === identidadArrume) arrumeActual.current = a;
           setConfirmarBruto(null);
           avisar(`Arrume N.º ${a.numero}: bruto ${kg(a.pesoBrutoKg)} kg. Ahora pistolea sus etiquetas.`, true);
           enfocarCodigo();
@@ -1179,12 +1240,20 @@ export function RegistroProductosPage<O extends OrdenRegistro>({
             [
               ['ordenes', config.tabOrdenes],
               ['registro', 'Registro'],
-              ...(modoPesajeIndividual ? ([['reporte', 'Reporte']] as const) : []),
+              ...(modoPesajeIndividual ? ([['reporte', 'Reporte'], ['arrumes', 'Arrumes']] as const) : []),
               ['totales', 'Totales'],
             ] as const
           ).map(([id, texto]) => {
             const activa = id !== 'ordenes' && tabPosta === id;
-            const cuenta = !modoPesajeIndividual ? null : id === 'registro' ? listaRegistro.length : id === 'reporte' ? listaReporte.length : null;
+            const cuenta = !modoPesajeIndividual
+              ? null
+              : id === 'registro'
+                ? listaRegistro.length
+                : id === 'reporte'
+                  ? listaReporte.length
+                  : id === 'arrumes'
+                    ? listaArrumes.length
+                    : null;
             return (
               <button
                 key={id}
@@ -1205,6 +1274,167 @@ export function RegistroProductosPage<O extends OrdenRegistro>({
         </div>
 
         <div className="flex min-h-0 flex-1 flex-col px-3 pb-2 pt-2">
+          {tabPosta === 'arrumes' ? (
+            <>
+              <h3 className="shrink-0 pb-1.5 text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+                Arrumes de la orden{' '}
+                <span className="tabular-nums text-foreground">({listaArrumes.length})</span>
+                <span className="ml-2 normal-case tracking-normal">
+                  · Vuelve a un arrume confirmado si se te olvidó una canastilla: queda en la báscula con su peso registrado.
+                </span>
+              </h3>
+              <div className="scrollbar-app min-h-0 flex-1 overflow-auto rounded-lg border border-border">
+                {arrumesQ.isLoading ? (
+                  <Mensaje text="Cargando arrumes…" />
+                ) : arrumesQ.isError ? (
+                  <div className="p-4 text-center text-sm text-red-700" role="alert">
+                    No se pudieron cargar los arrumes.{' '}
+                    <button type="button" className="font-semibold underline" onClick={() => void arrumesQ.refetch()}>Reintentar</button>
+                  </div>
+                ) : !listaArrumes.length ? (
+                  <Mensaje text="Aún no hay arrumes en esta orden." />
+                ) : (
+                  <table className="w-full min-w-[52rem] text-sm tabular-nums">
+                    <thead className="sticky top-0 bg-muted text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      <tr className="[&>th]:h-10 [&>th]:px-3">
+                        <th className="w-8" />
+                        <th className="w-20">N.º</th>
+                        <th>Operario</th>
+                        <th className="w-28">Estado</th>
+                        <th className="w-24 text-center">Canastillas</th>
+                        <th className="w-28 text-right">Bruto (kg)</th>
+                        <th className="w-24 text-right">Tara (kg)</th>
+                        <th className="w-28 text-right">Neto (kg)</th>
+                        <th className="w-28 text-right">Etiquetas (kg)</th>
+                        <th className="w-28 text-right">Merma (kg)</th>
+                        <th className="w-20">Hora</th>
+                        <th className="w-64 text-right">Acciones</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border">
+                      {[...listaArrumes].reverse().map((a) => {
+                        const abierto = !a.terminadoAt;
+                        const desplegado = arrumeDesplegado === a.id;
+                        const ocupado = reabrirArrume.isPending || eliminarArrume.isPending;
+                        return (
+                          <Fragment key={a.id}>
+                            <tr className={cn('h-12 hover:bg-muted/40 [&>td]:px-3', abierto && 'bg-primary/5')}>
+                              <td>
+                                <button
+                                  type="button"
+                                  onClick={() => setArrumeDesplegado(desplegado ? null : a.id)}
+                                  aria-expanded={desplegado}
+                                  aria-label={desplegado ? 'Ocultar canastillas' : 'Ver canastillas'}
+                                  className="flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+                                >
+                                  {desplegado ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}
+                                </button>
+                              </td>
+                              <td className="text-base font-bold text-primary">N.º {a.numero}</td>
+                              <td>{a.operario}{a.mio ? ' (tú)' : ''}</td>
+                              <td>
+                                <span
+                                  className={cn(
+                                    'rounded-full px-2 py-0.5 text-xs font-bold uppercase',
+                                    abierto ? 'bg-primary text-primary-foreground' : 'bg-emerald-100 text-emerald-800',
+                                  )}
+                                >
+                                  {abierto ? 'En báscula' : 'Confirmado'}
+                                </span>
+                              </td>
+                              <td className="text-center font-semibold">{a.canastillas}</td>
+                              <td className="text-right font-semibold">{a.pesoBrutoKg ? kg(a.pesoBrutoKg) : 'Sin pesar'}</td>
+                              <td className="text-right text-muted-foreground">{kg(a.taraTotalKg)}</td>
+                              <td className="text-right">{kg(a.netoKg)}</td>
+                              <td className="text-right font-bold text-emerald-700">{kg(a.netoEtiquetasKg)}</td>
+                              <td className={cn('text-right font-semibold', Math.abs(a.diferenciaKg) > a.toleranciaKg ? 'text-red-700' : 'text-muted-foreground')}>
+                                {kg(a.diferenciaKg)}
+                              </td>
+                              <td className="text-muted-foreground">
+                                {new Date(a.createdAt).toLocaleTimeString('es-CO', { timeZone: 'America/Bogota', hour: '2-digit', minute: '2-digit' })}
+                              </td>
+                              <td>
+                                <div className="flex justify-end gap-1.5">
+                                  {!a.mio ? (
+                                    <span className="text-xs text-muted-foreground">Otro operario</span>
+                                  ) : abierto ? (
+                                    <Button size="sm" variant="outline" onClick={() => setTabPosta('registro')}>
+                                      <ScanBarcode className="size-4" />
+                                      Ir a Registro
+                                    </Button>
+                                  ) : (
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      disabled={ocupado}
+                                      onClick={() => volverAArrume(a)}
+                                      title={`Volver a abrir el arrume N.º ${a.numero} con sus ${kg(a.pesoBrutoKg)} kg para pistolear más canastillas`}
+                                    >
+                                      {reabrirArrume.isPending && reabrirArrume.variables === a.id ? (
+                                        <LoaderCircle className="size-4 animate-spin" />
+                                      ) : (
+                                        <RotateCcw className="size-4" />
+                                      )}
+                                      Volver a este arrume
+                                    </Button>
+                                  )}
+                                  {a.mio && <Button
+                                    size="sm"
+                                    variant="outline"
+                                    className="text-red-700 hover:bg-red-50 hover:text-red-800"
+                                    disabled={ocupado}
+                                    onClick={() => exigir('eliminar') && setConfirmarEliminarArrume(a)}
+                                    title={`Eliminar el arrume N.º ${a.numero} completo: sus canastillas vuelven al inventario`}
+                                  >
+                                    <Trash2 className="size-4" />
+                                    Eliminar
+                                  </Button>}
+                                </div>
+                              </td>
+                            </tr>
+                            {desplegado && (
+                              <tr className="bg-muted/20">
+                                <td />
+                                <td colSpan={11} className="px-3 py-2">
+                                  {!a.items.length ? (
+                                    <p className="text-sm text-muted-foreground">Este arrume no tiene canastillas pistoleadas.</p>
+                                  ) : (
+                                    <table className="w-full text-xs tabular-nums">
+                                      <thead className="text-left uppercase tracking-wide text-muted-foreground">
+                                        <tr className="[&>th]:px-2 [&>th]:py-1">
+                                          <th className="w-40">Código de barras</th>
+                                          <th className="w-24">Código</th>
+                                          <th>Producto</th>
+                                          <th className="w-16 text-center">Unds</th>
+                                          <th className="w-28 text-right">Neto etiqueta (kg)</th>
+                                        </tr>
+                                      </thead>
+                                      <tbody className="divide-y divide-border/60">
+                                        {a.items.map((i) => (
+                                          <tr key={i.id} className="[&>td]:px-2 [&>td]:py-1">
+                                            <td className="font-semibold">{i.codigo}</td>
+                                            <td className="text-muted-foreground">{i.productoCodigo}</td>
+                                            <td className="uppercase">{i.productoNombre}</td>
+                                            <td className="text-center">{i.unds}</td>
+                                            <td className="text-right font-semibold">{kg(i.netoEtiquetaKg)}</td>
+                                          </tr>
+                                        ))}
+                                      </tbody>
+                                    </table>
+                                  )}
+                                </td>
+                              </tr>
+                            )}
+                          </Fragment>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            </>
+          ) : (
+            <>
           <h3 className="shrink-0 pb-1.5 text-sm font-semibold uppercase tracking-wide text-muted-foreground">
             Productos{' '}
             <span className="tabular-nums text-foreground">
@@ -1263,6 +1493,8 @@ export function RegistroProductosPage<O extends OrdenRegistro>({
               </table>
             )}
           </div>
+            </>
+          )}
         </div>
 
         <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5 border-t border-border px-3 py-2">
@@ -1272,7 +1504,9 @@ export function RegistroProductosPage<O extends OrdenRegistro>({
                 ? arrume
                   ? `Arrume N.º ${arrume.numero}`
                   : 'Sin arrume en la báscula'
-                : `${arrumeQ.data?.confirmados?.arrumes ?? 0} arrume(s) confirmado(s)`}
+                : tabPosta === 'arrumes'
+                  ? `${listaArrumes.length} arrume(s) · ${arrume ? `N.º ${arrume.numero} en báscula` : 'ninguno en báscula'}`
+                  : `${arrumeQ.data?.confirmados?.arrumes ?? 0} arrume(s) confirmado(s)`}
             </span>
           )}
           {indicadores.map((c) => (
@@ -1295,7 +1529,7 @@ export function RegistroProductosPage<O extends OrdenRegistro>({
             role="alert"
             className={cn(
               'pointer-events-auto flex items-center gap-2 rounded-xl border bg-white px-4 py-3 text-sm font-medium shadow-lg animate-in fade-in-0 slide-in-from-top-2',
-              alerta.ok ? 'border-emerald-200 text-emerald-700' : 'border-red-200 text-red-700',
+              alerta.ok ? 'border-emerald-200 text-emerald-700' : alerta.aviso ? 'border-amber-200 text-amber-700' : 'border-red-200 text-red-700',
             )}
           >
             {alerta.ok ? <CheckCircle2 className="size-4 shrink-0" /> : <TriangleAlert className="size-4 shrink-0" />}
@@ -1488,6 +1722,53 @@ export function RegistroProductosPage<O extends OrdenRegistro>({
                 }}
               >
                 Entendido
+              </Button>
+            </div>
+          </div>
+        </Dialog>
+      )}
+
+      {confirmarEliminarArrume && (
+        <Dialog
+          open
+          onClose={() => setConfirmarEliminarArrume(null)}
+          title={`¿Eliminar el arrume N.º ${confirmarEliminarArrume.numero} completo?`}
+          className="max-w-lg"
+        >
+          <div className="space-y-4">
+            <p className="text-base">
+              Se borra el arrume{confirmarEliminarArrume.pesoBrutoKg ? ` (${kg(confirmarEliminarArrume.pesoBrutoKg)} kg en báscula)` : ''}
+              {confirmarEliminarArrume.canastillas ? (
+                <>
+                  {' '}y sus <b>{confirmarEliminarArrume.canastillas}</b> canastilla(s) salen de la orden y regresan al inventario
+                </>
+              ) : null}
+              .{confirmarEliminarArrume.terminadoAt ? ' Este arrume ya estaba confirmado.' : ''}
+            </p>
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" onClick={() => setConfirmarEliminarArrume(null)}>
+                No
+              </Button>
+              <Button
+                variant="destructive"
+                disabled={eliminarArrume.isPending}
+                onClick={() =>
+                  eliminarArrume.mutate(confirmarEliminarArrume.id, {
+                    onSuccess: (r) => {
+                      const n = confirmarEliminarArrume.numero;
+                      setConfirmarEliminarArrume(null);
+                      if (arrumeActual.current?.id === confirmarEliminarArrume.id) arrumeActual.current = null;
+                      avisar(`Arrume N.º ${n} eliminado: ${r.canastillas} canastilla(s) regresan al inventario.`, true);
+                    },
+                    onError: (err) => {
+                      setConfirmarEliminarArrume(null);
+                      avisar(mensajeApi(err, 'No se pudo eliminar el arrume.'));
+                    },
+                  })
+                }
+              >
+                <Trash2 className="size-4" />
+                Sí, eliminar
               </Button>
             </div>
           </div>

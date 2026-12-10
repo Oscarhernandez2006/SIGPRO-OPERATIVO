@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
+import { useAuth } from '../auth/auth-context';
 
 /** Órdenes que se alistan con picking en la terminal móvil. */
 export type TipoPicking = 'posta' | 'traslado';
@@ -214,8 +215,9 @@ export interface PesoArrume {
 }
 
 export function useArrumeAbierto(tipo: TipoPicking, ordenId: string | null) {
+  const { user } = useAuth();
   return useQuery({
-    queryKey: ['arrume', tipo, ordenId],
+    queryKey: ['arrume', tipo, ordenId, 'abierto', user?.id],
     /** Arrume abierto y merma (kg) de los arrumes ya terminados de la orden. */
     queryFn: async () =>
       (
@@ -223,7 +225,8 @@ export function useArrumeAbierto(tipo: TipoPicking, ordenId: string | null) {
           `/picking/${tipo}/${ordenId}/arrume`,
         )
       ).data,
-    enabled: !!ordenId,
+    enabled: !!ordenId && !!user,
+    refetchInterval: tipo === 'posta' ? 5000 : false,
   });
 }
 
@@ -259,6 +262,7 @@ export function useRepesarArrume(tipo: TipoPicking, ordenId: string) {
 
 export function useAgregarArrume(tipo: TipoPicking, ordenId: string) {
   const qc = useQueryClient();
+  const { user } = useAuth();
   const invalidar = useInvalidarArrume(tipo, ordenId);
   return useMutation({
     mutationFn: async ({
@@ -285,7 +289,7 @@ export function useAgregarArrume(tipo: TipoPicking, ordenId: string) {
       ).data,
     // El arrume actualizado entra al caché antes de recargar la lista (la etiqueta no "salta" a Reporte).
     onSuccess: (r) =>
-      qc.setQueryData<{ arrume: Arrume | null; mermaKg?: number; confirmados?: ArrumesConfirmados }>(['arrume', tipo, ordenId], (prev) => ({
+      qc.setQueryData<{ arrume: Arrume | null; mermaKg?: number; confirmados?: ArrumesConfirmados }>(['arrume', tipo, ordenId, 'abierto', user?.id], (prev) => ({
         ...prev,
         arrume: r.arrume,
       })),
@@ -307,6 +311,44 @@ export function useCancelarArrume(tipo: TipoPicking, ordenId: string) {
     mutationFn: async (id: string) => {
       await api.delete(`/picking/arrumes/${id}`);
     },
+    onSettled: invalidar,
+  });
+}
+
+/** Arrume de la orden (abierto o confirmado) con sus canastillas. */
+export interface ArrumeListado extends Arrume {
+  mio: boolean;
+  operario: string;
+  terminadoAt: string | null;
+  createdAt: string;
+}
+
+/** Todos los arrumes de la orden, del N.º 1 en adelante. */
+export function useArrumes(tipo: TipoPicking, ordenId: string | null, enabled = true) {
+  const { user } = useAuth();
+  return useQuery({
+    queryKey: ['arrume', tipo, ordenId, 'lista', user?.id],
+    queryFn: async () => (await api.get<ArrumeListado[]>(`/picking/${tipo}/${ordenId}/arrumes`)).data,
+    enabled: !!ordenId && !!user && enabled,
+    refetchInterval: tipo === 'posta' ? 5000 : false,
+  });
+}
+
+/** Vuelve a abrir un arrume confirmado: queda en la báscula con su peso y admite más canastillas. */
+export function useReabrirArrume(tipo: TipoPicking, ordenId: string) {
+  const invalidar = useInvalidarArrume(tipo, ordenId);
+  return useMutation({
+    mutationFn: async (id: string) => (await api.patch<Arrume>(`/picking/arrumes/${id}/reabrir`)).data,
+    onSettled: invalidar,
+  });
+}
+
+/** Elimina un arrume completo (abierto o confirmado): sus canastillas vuelven al inventario. */
+export function useEliminarArrume(tipo: TipoPicking, ordenId: string) {
+  const invalidar = useInvalidarArrume(tipo, ordenId);
+  return useMutation({
+    mutationFn: async (id: string) =>
+      (await api.delete<{ ok: boolean; canastillas: number }>(`/picking/arrumes/${id}/completo`)).data,
     onSettled: invalidar,
   });
 }

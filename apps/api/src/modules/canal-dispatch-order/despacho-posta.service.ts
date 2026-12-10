@@ -13,7 +13,7 @@ import { parseCanalBarcode } from '../../common/canal-barcode';
 import { parseReciboCanal, parseReciboPosta, piezaRP } from '../canal-receipt/recibo-despacho';
 import { advertenciaAntiguedad } from '../inventarios/advertencia-antiguedad';
 import { validarEnPicking } from '../picking/validar-picking';
-import { reabrirArrumeAlQuitar } from '../picking/arrume';
+import { bloquearOrdenPosta, reabrirArrumeAlQuitar } from '../picking/arrume';
 
 type Db = Prisma.TransactionClient;
 type OrdenPosta = { id: string; clienteId: string; status: DispatchOrderStatus; tiendaId: string | null };
@@ -66,6 +66,7 @@ const itemSelect = {
   loteEsperado: true,
   createdAt: true,
   product: { select: { codigo: true, nombre: true } },
+  arrume: { select: { terminadoAt: true } },
 } as const;
 
 const itemDto = (i: Prisma.DispatchProductItemGetPayload<{ select: typeof itemSelect }>) => ({
@@ -82,6 +83,7 @@ const itemDto = (i: Prisma.DispatchProductItemGetPayload<{ select: typeof itemSe
   lote: i.lote,
   loteEsperado: i.loteEsperado,
   createdAt: i.createdAt.toISOString(),
+  pendienteArrume: !!i.arrume && !i.arrume.terminadoAt,
 });
 
 /**
@@ -452,6 +454,14 @@ export class DespachoPostaService {
         async (tx) => {
           // Comparte el candado con Traslado: una pieza no puede ir a los dos a la vez.
           await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`traslado:${ctx.plantId}`}))`;
+          await bloquearOrdenPosta(tx, ctx, id);
+          if (opciones.arrumeId) {
+            const abierto = await tx.arrume.findFirst({
+              where: { id: opciones.arrumeId, canalDispatchOrderId: id, plantId: ctx.plantId, createdById: ctx.userId, terminadoAt: null },
+              select: { id: true },
+            });
+            if (!abierto) throw new BadRequestException('El arrume ya no está abierto o pertenece a otro operario.');
+          }
           const creados = [];
           for (const [i, l] of lineas.entries()) {
             actual = l.codigo;
@@ -520,7 +530,8 @@ export class DespachoPostaService {
       throw new BadRequestException('La orden de despacho no está activa.');
     }
     await this.prisma.$transaction(async (tx) => {
-      await reabrirArrumeAlQuitar(tx, item.arrumeId, { canalDispatchOrderId: item.canalDispatchOrderId });
+      await bloquearOrdenPosta(tx, ctx, item.canalDispatchOrderId);
+      await reabrirArrumeAlQuitar(tx, item.arrumeId, { canalDispatchOrderId: item.canalDispatchOrderId }, ctx);
       await tx.dispatchProductItem.delete({ where: { id: item.id } });
     });
     return { ok: true };

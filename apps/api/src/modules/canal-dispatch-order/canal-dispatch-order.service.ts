@@ -20,7 +20,7 @@ import {
 import { CerrarCanalDispatchOrderDto, CreateCanalDispatchOrderDto, QueryCanalDispatchOrderDto } from './canal-dispatch-order.dto';
 import { crearGuia } from '../guia-transporte/guia-transporte.service';
 import { codigoGuia } from './remision.service';
-import { exigirSinArrumeAbierto } from '../picking/arrume';
+import { bloquearOrdenPosta, exigirSinArrumeAbierto } from '../picking/arrume';
 import { exigirPreordenesCompletas } from '../picking/preordenes-completas';
 import { nombrePreorden } from '../picking/avance-preorden';
 
@@ -275,11 +275,15 @@ export class CanalDispatchOrderService {
    */
   async tiendasRemision(ctx: AuthContext, id: string) {
     const dc = await this.orden(ctx, id);
+    return this.calcularTiendasRemision(this.prisma, dc);
+  }
+
+  private async calcularTiendasRemision(db: PrismaService | Prisma.TransactionClient, dc: { id: string; tipo: string; tiendaId: string | null }) {
     if (dc.tipo !== 'posta' || dc.tiendaId) return { porTienda: false, tiendas: [], sinTienda: 0 };
     const [preordenes, sinTienda] = await Promise.all([
-      this.prisma.picking.findMany({
+      db.picking.findMany({
         where: { canalDispatchOrderId: dc.id },
-        orderBy: { createdAt: 'asc' },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
         select: {
           id: true,
           ocNumero: true,
@@ -288,7 +292,7 @@ export class CanalDispatchOrderService {
           despachoItems: { select: { netoKg: true } },
         },
       }),
-      this.prisma.dispatchProductItem.count({ where: { canalDispatchOrderId: dc.id, pickingId: null } }),
+      db.dispatchProductItem.count({ where: { canalDispatchOrderId: dc.id, pickingId: null } }),
     ]);
     const tiendas = preordenes
       .filter((p) => p.despachoItems.length)
@@ -355,6 +359,21 @@ export class CanalDispatchOrderService {
     }
     const camiones = porTienda && dto.guias?.length ? await this.validarCamiones(ctx, remisionTiendas!, dto) : null;
     return this.prisma.$transaction(async (tx) => {
+      if (dc.tipo === 'posta') {
+        await bloquearOrdenPosta(tx, ctx, dc.id);
+        await exigirSinArrumeAbierto(tx, { canalDispatchOrderId: dc.id });
+        const [canalesActuales, productosActuales, recibidasActuales] = await Promise.all([
+          tx.canalDispatchOrderItem.count({ where: { canalDispatchOrderId: dc.id } }),
+          tx.dispatchProductItem.count({ where: { canalDispatchOrderId: dc.id } }),
+          tx.canalReceiptItem.count({ where: { canalDispatchOrderId: dc.id } }),
+        ]);
+        if (!canalesActuales && !productosActuales && !recibidasActuales) {
+          throw new BadRequestException('La orden no tiene nada registrado.');
+        }
+        if (remisionTiendas && JSON.stringify(await this.calcularTiendasRemision(tx, dc)) !== JSON.stringify(remisionTiendas)) {
+          throw new BadRequestException('Los productos de la orden cambiaron. Revisa las remisiones e intenta cerrar nuevamente.');
+        }
+      }
       if (porTienda && !camiones) {
         // Remisiones por tienda sin guía: la guía de cada camión se asocia después.
         const { count } = await tx.canalDispatchOrder.updateMany({

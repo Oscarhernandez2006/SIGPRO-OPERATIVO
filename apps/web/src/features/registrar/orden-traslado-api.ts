@@ -69,6 +69,7 @@ export interface EtiquetaPorTrasladar {
 }
 
 export interface ItemTraslado {
+  pendienteArrume?: boolean;
   id: string;
   codigo: string;
   tipo: 'pieza' | 'canastilla';

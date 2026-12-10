@@ -10,6 +10,20 @@ planta de beneficio bovino. Nace de separar PLANTA en dos:
 
 Ambos comparten la **misma base de datos** (usuarios, permisos, órdenes, canales).
 
+En despacho posta, la pestaña **Arrumes** permite consultar los arrumes de la orden, volver a
+abrir uno confirmado para agregar canastillas o eliminarlo completo con el permiso correspondiente.
+Cada operario usa su propia cuenta y puede tener un arrume abierto por orden; el listado muestra
+su número y operario. Solo el dueño puede modificarlo, reabrirlo o eliminarlo. La orden no puede
+cerrarse mientras quede cualquier arrume abierto. Las estaciones que compartan una cuenta comparten
+también el arrume.
+
+**Despliegue coordinado:** detener todas las versiones antiguas de la API operativa, respaldar la BD
+y aplicar una sola vez la migración `20261212100000_arrume_posta_por_operario` a la base compartida
+con el procedimiento de la sección Base de datos. Desplegar después la API y las estaciones nuevas.
+La migración numera los arrumes existentes; las API antiguas no pueden crear arrumes de posta con el
+nuevo esquema. Las copias de la migración en Administrativo y Operativo son idénticas: no aplicarlas
+dos veces. No se ha aplicado automáticamente a ninguna base.
+
 ## Estructura
 
 Misma base que PLANTA (pnpm monorepo):
