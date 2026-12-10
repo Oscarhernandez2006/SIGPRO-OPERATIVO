@@ -4,7 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
-import { consecutivoBasesDia } from '../../common/turno-semanal';
+import { consecutivoBasesDia, turnoDiario } from '../../common/turno-semanal';
 import type { AuthContext } from '../../common/auth/auth-context';
 import { RegistrarPielDto } from './dto/registrar-piel.dto';
 import { RegistrarLoteDto } from './dto/registrar-lote.dto';
@@ -72,7 +72,7 @@ export class PielesService {
       cliente: e.ordenBeneficio.cliente,
       guias: e.ordenBeneficio.guias,
       date: e.ordenBeneficio.date.toISOString().slice(0, 10),
-      consecutivo: (bases.get(e.ordenBeneficio.id) ?? 0) + e.sequence,
+      consecutivo: turnoDiario(e, bases.get(e.ordenBeneficio.id)),
       stunnedAt: e.stunnedAt.toISOString(),
     }));
   }
@@ -116,7 +116,7 @@ export class PielesService {
       eventoId: e.id,
       cliente: e.ordenBeneficio.cliente,
       guias: e.ordenBeneficio.guias,
-      consecutivo: (bases.get(e.ordenBeneficio.id) ?? 0) + e.sequence,
+      consecutivo: turnoDiario(e, bases.get(e.ordenBeneficio.id)),
       pesoKg: Number(e.pesoPielKg),
       pieladoAt: e.pieladoAt?.toISOString() ?? null,
       operatorName: e.pielOperatorId
@@ -288,7 +288,7 @@ export class PielesService {
       animales: o.eventos.map((e) => ({
         eventoId: e.id,
         sequence: e.sequence,
-        consecutivo: base + e.sequence,
+        consecutivo: turnoDiario(e, base),
         tipoAnimal: tipoPorSeq.get(e.sequence) ?? null,
         stunnedAt: e.stunnedAt.toISOString(),
         pesado: e.pesoPielKg != null,

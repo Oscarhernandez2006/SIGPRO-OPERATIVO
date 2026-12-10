@@ -28,6 +28,8 @@ export interface SacrificioOrderResumen extends SacrificioOrder {
 
 export interface SacrificioEvento {
   sequence: number;
+  /** Turno diario asignado por el Box al tumbarlo (1, 2, 3… en el día); es el de Pieles y Canal Caliente. */
+  turnoDia: number;
   stunnedAt: string;
   operatorId: string;
   operatorName: string;

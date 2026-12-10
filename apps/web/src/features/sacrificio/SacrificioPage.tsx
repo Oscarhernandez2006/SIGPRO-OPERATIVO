@@ -52,8 +52,9 @@ function hora(iso: string) {
 
 // Número del animal en la semana: el mismo que se marca en Corrales (últimos
 // 4 dígitos del código AASSTTTT); sigue entre órdenes y vuelve a 1 cada lunes.
+// En el Box se muestra solo esa parte, con 4 dígitos: 0043, 0044…
 function turnoAnimal(consecutivoBase: number | undefined, sequence: number) {
-  return String((consecutivoBase ?? 0) + sequence);
+  return String((consecutivoBase ?? 0) + sequence).slice(-4).padStart(4, '0');
 }
 
 export function SacrificioPage() {
@@ -158,7 +159,12 @@ export function SacrificioPage() {
         )[0];
         const caido = data.eventos.find((e) => e.sequence === sequence) ?? ultimo;
         setCardSelSeq(null);
-        flashNotice('success', `Animal ${caido ? turnoAnimal(data.consecutivoBase, caido.sequence) : ''} sacrificado con éxito.`);
+        flashNotice(
+          'success',
+          caido
+            ? `Animal ${turnoAnimal(data.consecutivoBase, caido.sequence)} sacrificado con éxito · turno del día ${caido.turnoDia}.`
+            : 'Animal sacrificado con éxito.',
+        );
         if (data.cabezasPatas) {
           if (caido) {
             downloadCabezaPatasTicket({
@@ -929,7 +935,8 @@ function AnimalesTab({
           <Table>
             <THead>
               <TR>
-                <TH className="w-24 whitespace-nowrap">Turno</TH>
+                <TH className="w-24 whitespace-nowrap">Animal</TH>
+                <TH className="w-24 whitespace-nowrap">Turno día</TH>
                 <TH className="w-40 whitespace-nowrap">Hora</TH>
                 <TH className="whitespace-nowrap">Operario</TH>
               </TR>
@@ -949,6 +956,7 @@ function AnimalesTab({
                   <TD className="py-2 font-semibold tabular-nums">
                     {turnoAnimal(detail.consecutivoBase, e.sequence)}
                   </TD>
+                  <TD className="py-2 tabular-nums">{e.turnoDia}</TD>
                   <TD className="py-2 tabular-nums">{hora(e.stunnedAt)}</TD>
                   <TD className="py-2">{e.operatorName}</TD>
                 </TR>
@@ -1008,6 +1016,14 @@ function FooterSacrificio({
       <FieldBox label="Animal No.:" className="flex-1">
         <div className="flex h-10 items-center justify-center text-2xl font-bold tabular-nums">
           {animalNo}
+        </div>
+      </FieldBox>
+      <FieldBox label="Último turno:">
+        <div
+          className="flex h-10 min-w-20 items-center justify-center text-2xl font-bold tabular-nums"
+          title="Turno del día del último animal tumbado en esta orden; el siguiente recibe el que sigue"
+        >
+          {ultimo?.turnoDia ?? '—'}
         </div>
       </FieldBox>
 

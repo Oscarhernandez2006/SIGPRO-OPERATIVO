@@ -10,7 +10,7 @@ import {
   OrdenBeneficioStatus,
 } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
-import { consecutivoBasesDia } from '../../common/turno-semanal';
+import { consecutivoBasesDia, turnoDiario } from '../../common/turno-semanal';
 import type { AuthContext } from '../../common/auth/auth-context';
 import { plantDateOnly, plantToday } from '../../common/plant-date';
 import { RegistrarCanalDto } from './dto/registrar-canal.dto';
@@ -200,7 +200,7 @@ export class CanalCalienteService {
         return {
           eventoId: e.id,
           sequence: e.sequence,
-          consecutivo: base + e.sequence,
+          consecutivo: turnoDiario(e, base),
           stunnedAt: e.stunnedAt.toISOString(),
           canalTipo: e.canalTipo,
           conCola: e.conCola,
@@ -475,6 +475,7 @@ export class CanalCalienteService {
         id: true,
         canalTipo: true,
         sequence: true,
+        turnoDia: true,
         ordenBeneficioId: true,
         ordenBeneficio: { select: { date: true, canalCalienteCerradaAt: true } },
       },
@@ -509,7 +510,7 @@ export class CanalCalienteService {
         canalTipo: { not: CanalTipo.canal_completa },
         canalPiezas: { some: {} },
       },
-      select: { sequence: true, canalTipo: true, _count: { select: { canalPiezas: true } } },
+      select: { sequence: true, turnoDia: true, canalTipo: true, _count: { select: { canalPiezas: true } } },
     });
     const incompleto = otros.find(
       (o) => o._count.canalPiezas < piezasEsperadas(o.canalTipo).length,
@@ -522,10 +523,10 @@ export class CanalCalienteService {
     const base = bases.get(evt.ordenBeneficioId) ?? 0;
     if (incompleto) {
       throw new BadRequestException(
-        `Primero termina la otra mitad del animal ${base + incompleto.sequence}.`,
+        `Primero termina la otra mitad del animal ${turnoDiario(incompleto, base)}.`,
       );
     }
-    const turno = base + evt.sequence;
+    const turno = turnoDiario(evt, base);
     const creada = await this.prisma.canalPieza.create({
       data: {
         eventoId: evt.id,
@@ -656,7 +657,7 @@ export class CanalCalienteService {
       for (const e of o.eventos) {
         rows.push({
           eventoId: e.id,
-          consecutivo: base + e.sequence,
+          consecutivo: turnoDiario(e, base),
           reference: o.reference,
           cliente: o.cliente,
           canalTipo: e.canalTipo,
@@ -717,8 +718,7 @@ export class CanalCalienteService {
       reference: p.evento.ordenBeneficio.reference,
       cliente: p.evento.ordenBeneficio.cliente,
       sequence: p.evento.sequence,
-      consecutivo:
-        (bases.get(p.evento.ordenBeneficio.id) ?? 0) + p.evento.sequence,
+      consecutivo: turnoDiario(p.evento, bases.get(p.evento.ordenBeneficio.id)),
       pieza: p.pieza,
       pesoKg: Number(p.pesoKg),
       turno: p.turno,

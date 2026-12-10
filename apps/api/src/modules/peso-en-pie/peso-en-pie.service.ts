@@ -79,11 +79,12 @@ export class PesoEnPieService {
   constructor(private readonly prisma: PrismaService) {}
 
   /**
-   * Consecutivo del animal, diario (turno, igual que en Sacrificio) o semanal
-   * (número del código AASSTTTT, de lunes a domingo): si el animal ya está en
-   * una orden de beneficio, es la base de la orden + su secuencia; si no, el
-   * acumulado de las guías (BP) previas del periodo + su número dentro del BP.
-   * Cada BP reserva la cantidad de su guía.
+   * Consecutivo del animal, diario (turno) o semanal (número del código
+   * AASSTTTT, de lunes a domingo): si el animal ya está en una orden de
+   * beneficio, es la base de la orden + su secuencia; si no, el acumulado de
+   * las guías (BP) previas del periodo + su número dentro del BP. Cada BP
+   * reserva la cantidad de su guía. El turno diario definitivo lo asigna el
+   * Box al tumbar el animal (`turnoDia`); hasta entonces es provisional.
    */
   private async consecutivos(
     plantId: string,
@@ -92,6 +93,14 @@ export class PesoEnPieService {
   ) {
     const turnos = new Map<string, number>();
     if (!rows.length) return turnos;
+    const obIds = [...new Set(rows.map((r) => r.ordenBeneficioId).filter((x): x is string => !!x))];
+    const tumbados = !semanal && obIds.length
+      ? await this.prisma.ordenBeneficioEvento.findMany({
+          where: { ordenBeneficioId: { in: obIds }, turnoDia: { not: null } },
+          select: { ordenBeneficioId: true, sequence: true, turnoDia: true },
+        })
+      : [];
+    const turnoBox = new Map(tumbados.map((e) => [`${e.ordenBeneficioId}|${e.sequence}`, e.turnoDia as number]));
     const dates = [...new Set(rows.map((r) => r.date.getTime()))].map((t) => new Date(t));
     const rangos = dates.map((d) => (semanal ? semanaIso(d) : { lunes: d, domingo: d }));
     const desde = new Date(Math.min(...rangos.map((x) => x.lunes.getTime())));
@@ -119,11 +128,13 @@ export class PesoEnPieService {
     }
     for (const r of rows) {
       const base = r.ordenBeneficioId ? obBase.get(r.ordenBeneficioId) : undefined;
+      const asignado = turnoBox.get(`${r.ordenBeneficioId}|${r.ordenSequence}`);
       turnos.set(
         r.id,
-        base != null && r.ordenSequence != null
-          ? base + r.ordenSequence
-          : (bpOffset.get(`${claveDia(r.date)}|${r.bpReference}`) ?? 0) + r.reference,
+        asignado ??
+          (base != null && r.ordenSequence != null
+            ? base + r.ordenSequence
+            : (bpOffset.get(`${claveDia(r.date)}|${r.bpReference}`) ?? 0) + r.reference),
       );
     }
     return turnos;
