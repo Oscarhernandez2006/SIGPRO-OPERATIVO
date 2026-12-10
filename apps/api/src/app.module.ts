@@ -28,6 +28,7 @@ import { ClientModule } from './modules/client/client.module';
 import { HistoricoSacrificioModule } from './modules/historico-sacrificio/historico-sacrificio.module';
 import { ProcedenciaModule } from './modules/procedencia/procedencia.module';
 import { ProveedorModule } from './modules/proveedor/proveedor.module';
+import { InventoryOrderModule } from './modules/inventory-order/inventory-order.module';
 
 // Base del operativo de estaciones. Los módulos de proceso (sacrificio, canal
 // caliente, rotulado, etc.) se agregan aquí a medida que se migran desde PLANTA.
