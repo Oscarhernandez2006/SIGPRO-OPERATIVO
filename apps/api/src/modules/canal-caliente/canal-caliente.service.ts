@@ -17,7 +17,7 @@ import { RegistrarCanalDto } from './dto/registrar-canal.dto';
 import { ClasificarAnimalDto } from './dto/clasificar-animal.dto';
 import { ClasificarPiezaDto } from './dto/clasificar-pieza.dto';
 import { EditarPiezaDto } from './dto/editar-pieza.dto';
-import { CAVA_CAPACIDAD } from './cava-capacidad';
+import { CAVA_CAPACIDAD, VALIDAR_CUPO_CAVA } from './cava-capacidad';
 import { piezasEsperadas } from './piezas-esperadas';
 import { HistoricoBeneficioSync } from '../historico-sacrificio/historico-beneficio.sync';
 
@@ -329,9 +329,10 @@ export class CanalCalienteService {
       throw new BadRequestException('Esta pieza ya fue despachada: no se puede modificar.');
     }
 
-    // Si se está asignando a una cava distinta a la actual, valida el cupo
-    // máximo de canales que admite esa cava antes de dejarla entrar.
-    if (dto.cava !== undefined && dto.cava && dto.cava !== pieza.cava) {
+    // Cupo máximo de la cava: desactivado por ahora (pedido de planta). Cuando se vuelva a
+    // activar, `ocupadas` debe contar solo las canales que siguen en la cava (no despachadas ni
+    // trasladadas a sala); hoy contaba todo el histórico y la cava nunca "se vaciaba".
+    if (VALIDAR_CUPO_CAVA && dto.cava !== undefined && dto.cava && dto.cava !== pieza.cava) {
       const capacidad = CAVA_CAPACIDAD[dto.cava];
       if (capacidad) {
         const ocupadas = await this.prisma.canalPieza.count({
