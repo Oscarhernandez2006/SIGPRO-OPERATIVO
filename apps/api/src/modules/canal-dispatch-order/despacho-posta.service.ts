@@ -102,61 +102,87 @@ export class DespachoPostaService {
     return dc;
   }
 
+  /** Registro de un recibo en posta como pieza despachable (o por qué no se puede). */
+  private piezaRecibida(
+    p: {
+      id: string;
+      codigo: number;
+      netoKg: Prisma.Decimal;
+      taraKg: Prisma.Decimal;
+      piezas: number;
+      lote: string | null;
+      productId: string;
+      product: { codigo: string; nombre: string };
+      receiptOrder: { receiptNumber: number; status: DispatchOrderStatus; bodegaId: string | null };
+      despacho: { canalDispatchOrder: { dcNumber: number } } | null;
+    },
+    ya: (n: number) => string,
+  ) {
+    const etiqueta = piezaRP(p.receiptOrder.receiptNumber, p.codigo);
+    if (p.receiptOrder.status !== DispatchOrderStatus.facturado || !p.receiptOrder.bodegaId) {
+      throw new BadRequestException(
+        `${etiqueta} aún no está en inventario: primero se debe cerrar su orden de recibo RP${p.receiptOrder.receiptNumber}.`,
+      );
+    }
+    if (p.despacho) throw new ConflictException(`${etiqueta} ${ya(p.despacho.canalDispatchOrder.dcNumber)}.`);
+    return {
+      tipo: 'pieza' as const,
+      etiquetaId: null,
+      canastillaId: null,
+      acondEtiquetaId: null,
+      acondCanastillaId: null,
+      postaItemId: p.id,
+      codigo: etiqueta,
+      productId: p.productId,
+      productoCodigo: p.product.codigo,
+      productoNombre: p.product.nombre,
+      pieza: p.codigo,
+      canastillaNumero: null,
+      unds: p.piezas,
+      netoEtiquetaKg: Number(p.netoKg),
+      taraEtiquetaKg: Number(p.taraKg),
+      lote: p.lote || `RP${p.receiptOrder.receiptNumber}`,
+    };
+  }
+
   private async resolver(db: Db, ctx: AuthContext, dc: OrdenPosta, codigo: string) {
     const valor = codigo.trim().toUpperCase();
-    if (parseCanalBarcode(valor) || parseReciboCanal(valor)) {
-      throw new BadRequestException('Las canales no se despachan en Despacho Posta; usa Despacho Caliente o Frío.');
-    }
     const ya = (n: number) => `ya está en la orden de despacho ${formatDC(n)}`;
     const enProceso = (n: number) => `está en proceso en la orden de traslado ${formatOT(n)}`;
 
     // Producto recibido en posta (rótulo RP#-NN): entra al inventario al cerrar su recibo.
+    // Las canastillas heredadas de FrigoAPP se pistolean con su rótulo original ({OP}-{n}),
+    // guardado como lote del registro del recibo.
     const rp = parseReciboPosta(valor);
-    if (rp) {
-      const etiqueta = piezaRP(rp.receiptNumber, rp.codigo);
+    const rotuloFrigoApp = !rp && /^\d{4,6}-\d{3,5}$/.test(valor);
+    if (rp || rotuloFrigoApp) {
       const p = await db.postaReceiptItem.findFirst({
-        where: {
-          plantId: ctx.plantId,
-          codigo: rp.codigo,
-          receiptOrder: { receiptNumber: rp.receiptNumber, plantId: ctx.plantId, deletedAt: null },
-        },
+        where: rp
+          ? {
+              plantId: ctx.plantId,
+              codigo: rp.codigo,
+              receiptOrder: { receiptNumber: rp.receiptNumber, plantId: ctx.plantId, deletedAt: null },
+            }
+          : { plantId: ctx.plantId, lote: valor, receiptOrder: { plantId: ctx.plantId, deletedAt: null } },
         select: {
           id: true,
+          codigo: true,
           netoKg: true,
           taraKg: true,
           piezas: true,
           lote: true,
           productId: true,
           product: { select: { codigo: true, nombre: true } },
-          receiptOrder: { select: { status: true, bodegaId: true, clienteId: true } },
+          receiptOrder: { select: { receiptNumber: true, status: true, bodegaId: true, clienteId: true } },
           despacho: dcSelect,
         },
       });
-      if (!p) throw new NotFoundException(`No se encontró el producto recibido ${etiqueta}.`);
-      if (p.receiptOrder.status !== DispatchOrderStatus.facturado || !p.receiptOrder.bodegaId) {
-        throw new BadRequestException(
-          `${etiqueta} aún no está en inventario: primero se debe cerrar su orden de recibo RP${rp.receiptNumber}.`,
-        );
-      }
-      if (p.despacho) throw new ConflictException(`${etiqueta} ${ya(p.despacho.canalDispatchOrder.dcNumber)}.`);
-      return {
-        tipo: 'pieza' as const,
-        etiquetaId: null,
-        canastillaId: null,
-        acondEtiquetaId: null,
-        acondCanastillaId: null,
-        postaItemId: p.id,
-        codigo: etiqueta,
-        productId: p.productId,
-        productoCodigo: p.product.codigo,
-        productoNombre: p.product.nombre,
-        pieza: rp.codigo,
-        canastillaNumero: null,
-        unds: p.piezas,
-        netoEtiquetaKg: Number(p.netoKg),
-        taraEtiquetaKg: Number(p.taraKg),
-        lote: p.lote || `RP${rp.receiptNumber}`,
-      };
+      if (p) return this.piezaRecibida(p, ya);
+      if (rp) throw new NotFoundException(`No se encontró el producto recibido ${piezaRP(rp.receiptNumber, rp.codigo)}.`);
+    }
+
+    if (parseCanalBarcode(valor) || parseReciboCanal(valor)) {
+      throw new BadRequestException('Las canales no se despachan en Despacho Posta; usa Despacho Caliente o Frío.');
     }
 
     const codigoNormalizado = normalizarCodigoBarras(valor);
