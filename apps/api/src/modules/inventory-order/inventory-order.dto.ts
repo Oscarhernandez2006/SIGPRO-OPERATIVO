@@ -12,6 +12,7 @@ import {
   Min,
   MinLength,
 } from 'class-validator';
+import { CODIGO_BARRAS_RE } from '../../common/codigo-barras';
 
 /** O.I. por O.P. (productionOrderId) o por bodega (bodegaId): exactamente uno de los dos. */
 export class CreateInventoryOrderDto {
@@ -79,7 +80,7 @@ export class QueryOrdenesProduccionDto {
 
 export class PuntearDto {
   @IsString()
-  @Matches(/^[1-9]\d{7}$/, { message: 'Código de barras no válido.' })
+  @Matches(CODIGO_BARRAS_RE, { message: 'Código de barras no válido.' })
   codigo!: string;
 }
 
