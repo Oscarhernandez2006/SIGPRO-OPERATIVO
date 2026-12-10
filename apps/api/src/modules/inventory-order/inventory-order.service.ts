@@ -207,13 +207,7 @@ export class InventoryOrderService {
       }
       return this.prisma.$transaction(async (tx) => {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`${ctx.plantId}:oi`}))`;
-        const abierta = await tx.inventoryOrder.findFirst({
-          where: { productionOrderId: op.id, deletedAt: null, status: { not: DispatchOrderStatus.facturado } },
-          select: { oiNumber: true },
-        });
-        if (abierta) {
-          throw new ConflictException(`La ${formatOP(op.opNumber)} ya tiene la orden de inventario ${formatOI(abierta.oiNumber)} abierta.`);
-        }
+        // Un lote se puede puntear las veces que haga falta: cada OI es una foto independiente.
         const canastillas = await tx.rotuladoCanastilla.findMany({ where: { productionOrderId: op.id, ...canastillaEnInventario }, select: { id: true } });
         if (!canastillas.length) throw new BadRequestException(`La ${formatOP(op.opNumber)} no tiene canastillas en inventario.`);
         const agg = await tx.inventoryOrder.aggregate({ _max: { oiNumber: true }, where: { plantId: ctx.plantId } });
@@ -240,13 +234,7 @@ export class InventoryOrderService {
     if (!bodega.cliente.active) throw new BadRequestException('El cliente de la bodega está inactivo.');
     return this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`${ctx.plantId}:oi`}))`;
-      const abierta = await tx.inventoryOrder.findFirst({
-        where: { bodegaId: bodega.id, deletedAt: null, status: { not: DispatchOrderStatus.facturado } },
-        select: { oiNumber: true },
-      });
-      if (abierta) {
-        throw new ConflictException(`La bodega ${bodega.code} - ${bodega.nombre} ya tiene la orden de inventario ${formatOI(abierta.oiNumber)} abierta.`);
-      }
+      // Una bodega se puede puntear las veces que haga falta, incluso con otra OI abierta.
       const [desposte, acond] = await Promise.all([
         tx.rotuladoCanastilla.findMany({ where: { plantId: ctx.plantId, ...canastillaEnInventario, ...enBodega(bodega.id) }, select: { id: true } }),
         tx.acondicionamientoCanastilla.findMany({ where: { plantId: ctx.plantId, ...acondCanastillaEnInventario, ...enBodega(bodega.id) }, select: { id: true } }),
@@ -551,18 +539,6 @@ export class InventoryOrderService {
     const oi = await this.orden(ctx, id);
     if (oi.status !== DispatchOrderStatus.facturado) throw new BadRequestException('La orden no está cerrada.');
     await verificarPinSupervisor(this.prisma, ctx.plantId, pin);
-    const otra = await this.prisma.inventoryOrder.findFirst({
-      where: {
-        ...(oi.productionOrderId ? { productionOrderId: oi.productionOrderId } : { bodegaId: oi.bodegaId }),
-        id: { not: oi.id },
-        deletedAt: null,
-        status: { not: DispatchOrderStatus.facturado },
-      },
-      select: { oiNumber: true },
-    });
-    if (otra) {
-      throw new ConflictException(`${oi.productionOrderId ? 'La orden de producción' : 'La bodega'} ya tiene la ${formatOI(otra.oiNumber)} abierta.`);
-    }
     await this.prisma.inventoryOrder.update({
       where: { id },
       data: { status: DispatchOrderStatus.activo, closedAt: null, closedById: null },
