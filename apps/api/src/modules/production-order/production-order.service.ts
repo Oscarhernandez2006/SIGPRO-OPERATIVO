@@ -513,7 +513,7 @@ export class ProductionOrderService {
     return {
       pieza,
       // Código por orden: OP{op}{estación}{pesada}; la pesada corre por estación en toda la OP.
-      codigo: await siguienteCodigoOrden(this.prisma, ctx.plantId, 'OP', productionOrderId, orden.opNumber, dto.estacion, 'P'),
+      codigo: await siguienteCodigoOrden(this.prisma, ctx.plantId, 'OP', productionOrderId, orden.opNumber, dto.estacion),
     };
   }
 
@@ -552,7 +552,7 @@ export class ProductionOrderService {
         where: { plantId_productionOrderId_productId_estacion: { ...llave, estacion } },
         select: { ultimo: true },
       }),
-      porOrden ? ultimoCodigoOrden(this.prisma, productionOrderId, estacion, 'P') : ultimoCodigoEstacion(this.prisma, ctx.plantId, estacion),
+      porOrden ? ultimoCodigoOrden(this.prisma, productionOrderId, estacion) : ultimoCodigoEstacion(this.prisma, ctx.plantId, estacion),
     ]);
     if (dto.bodegaId && !retoma && !bodega) throw new BadRequestException('La bodega no pertenece al cliente de la orden.');
     if (!consecutivo || consecutivoEstacion < 1 || consecutivoEstacion > consecutivo.ultimo) {
@@ -594,7 +594,7 @@ export class ProductionOrderService {
               productId: dto.productId,
               tiendaId: dto.tiendaId,
               numero,
-              codigo: await siguienteCodigoOrden(tx, ctx.plantId, 'OP', productionOrderId, order.opNumber, duena, 'C'),
+              codigo: await siguienteCodigoOrden(tx, ctx.plantId, 'OP', productionOrderId, order.opNumber, duena),
               estacion: duena,
               createdById: ctx.userId,
             },

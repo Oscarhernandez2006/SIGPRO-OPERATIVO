@@ -6,14 +6,15 @@ type Db = PrismaClient | Prisma.TransactionClient;
 /**
  * Código de barras de etiquetas de Rotulado (piezas y canastillas) y de Acondicionamiento.
  *
- * Formato vigente (por orden): la orden, la estación y el consecutivo de esa estación en la orden:
- *   pieza      → OP{orden}{estación}{pesada:4}      OP110001 = OP1, estación 1, pesada 1
- *   canastilla → OP{orden}{estación}C{n:4}          OP11C0001 = OP1, estación 1, canastilla 1
- * (OC… en acondicionamiento). La pesada corre por orden y estación sin importar el producto, así
- * se sabe de un vistazo por qué pesada va cada estación. Se lee de derecha a izquierda: 4 dígitos
- * de consecutivo, 1 de estación (1-9) y el resto es el número de la orden.
+ * Formato vigente (por orden): la orden, la estación y un consecutivo único de esa estación en la
+ * orden, compartido por piezas y canastillas (una canastilla toma el siguiente número de la serie):
+ *   pieza o canastilla → OP{orden}{estación}{n:4}   OP4130004 = OP41, estación 3, n.º 4
+ * (OC… en acondicionamiento). Qué es (pieza o canastilla) lo dice la tabla donde está el código.
+ * Se lee de derecha a izquierda: 4 dígitos de consecutivo, 1 de estación (1-9) y el resto es el
+ * número de la orden.
  *
  * Formatos anteriores, que siguen siendo válidos para leer (hay miles impresos):
+ *   - por orden con letra: OP{orden}{estación}C{n:4} para canastillas (OP41C0003);
  *   - por estación: 8 dígitos, el primero la estación y los otros 7 su consecutivo (30000012);
  *   - contador general: 8 dígitos "mezclados" (71803401) a partir de una secuencia por planta.
  */
@@ -73,10 +74,13 @@ export function normalizarCodigoBarras(codigo: string): string {
   return valor;
 }
 
-// ---- Formato por orden: OP{orden}{estación}{pesada} / OP{orden}{estación}C{n} ----
+// ---- Formato por orden: OP{orden}{estación}{n} (piezas y canastillas en una misma serie) ----
 
 export type PrefijoOrden = 'OP' | 'OC';
+/** Clase del código: P pieza, C canastilla. Solo la llevan impresa los códigos anteriores (OP41C0003). */
 export type ClaseCodigo = 'P' | 'C';
+/** Serie única por orden y estación: piezas y canastillas comparten el mismo contador. */
+const SERIE_UNICA: ClaseCodigo = 'P';
 const DIGITOS_PESADA = 4;
 const MAX_PESADA = 10 ** DIGITOS_PESADA - 1;
 
@@ -84,12 +88,13 @@ export interface PartesCodigoOrden {
   prefijo: PrefijoOrden;
   orden: number;
   estacion: number;
+  /** 'C' solo en los códigos anteriores con letra; los vigentes siempre 'P' (la tabla dice qué es). */
   clase: ClaseCodigo;
   consecutivo: number;
 }
 
-export function codigoDeOrden(prefijo: PrefijoOrden, orden: number, estacion: number, clase: ClaseCodigo, consecutivo: number): string {
-  return `${prefijo}${orden}${estacion}${clase === 'C' ? 'C' : ''}${String(consecutivo).padStart(DIGITOS_PESADA, '0')}`;
+export function codigoDeOrden(prefijo: PrefijoOrden, orden: number, estacion: number, consecutivo: number): string {
+  return `${prefijo}${orden}${estacion}${String(consecutivo).padStart(DIGITOS_PESADA, '0')}`;
 }
 
 /** Descompone un código del formato por orden; null si es de un formato anterior. */
@@ -100,8 +105,8 @@ export function partesCodigoOrden(codigo: string): PartesCodigoOrden | null {
 }
 
 /**
- * Reserva el siguiente código de la orden para la estación: pesada (clase P) o canastilla
- * (clase C). `ordenId` es el id de la OP o de la OC y `orden` su número.
+ * Reserva el siguiente código de la orden para la estación (pieza o canastilla, misma serie).
+ * `ordenId` es el id de la OP o de la OC y `orden` su número.
  */
 export async function siguienteCodigoOrden(
   db: Db,
@@ -110,24 +115,23 @@ export async function siguienteCodigoOrden(
   ordenId: string,
   orden: number,
   estacionNombre: string | null | undefined,
-  clase: ClaseCodigo,
 ): Promise<string> {
   const estacion = await estacionParaCodigo(db, plantId, estacionNombre);
   const { ultimo } = await db.codigoBarrasSecuenciaOrden.upsert({
-    where: { ordenId_estacion_clase: { ordenId, estacion, clase } },
-    create: { ordenId, estacion, clase, ultimo: 1 },
+    where: { ordenId_estacion_clase: { ordenId, estacion, clase: SERIE_UNICA } },
+    create: { ordenId, estacion, clase: SERIE_UNICA, ultimo: 1 },
     update: { ultimo: { increment: 1 } },
     select: { ultimo: true },
   });
   if (ultimo > MAX_PESADA) {
-    throw new BadRequestException(`La estación ${estacion} agotó los ${MAX_PESADA} códigos de ${clase === 'C' ? 'canastillas' : 'pesadas'} de la ${prefijo}${orden}.`);
+    throw new BadRequestException(`La estación ${estacion} agotó los ${MAX_PESADA} códigos de la ${prefijo}${orden}.`);
   }
-  return codigoDeOrden(prefijo, orden, estacion, clase, ultimo);
+  return codigoDeOrden(prefijo, orden, estacion, ultimo);
 }
 
 /** Último consecutivo entregado a la estación en la orden (para validar un código reservado por el cliente). */
-export async function ultimoCodigoOrden(db: Db, ordenId: string, estacion: number, clase: ClaseCodigo): Promise<number> {
-  const s = await db.codigoBarrasSecuenciaOrden.findUnique({ where: { ordenId_estacion_clase: { ordenId, estacion, clase } }, select: { ultimo: true } });
+export async function ultimoCodigoOrden(db: Db, ordenId: string, estacion: number): Promise<number> {
+  const s = await db.codigoBarrasSecuenciaOrden.findUnique({ where: { ordenId_estacion_clase: { ordenId, estacion, clase: SERIE_UNICA } }, select: { ultimo: true } });
   return s?.ultimo ?? 0;
 }
 
