@@ -112,6 +112,7 @@ function TablaProductos({
   movimiento,
   pesoLabel = 'Peso (kg)',
   pesos,
+  lote = pesos,
   enPicking,
   vacio = 'Aún no hay productos registrados en esta orden.',
 }: {
@@ -119,8 +120,10 @@ function TablaProductos({
   vacio?: string;
   movimiento?: boolean;
   pesoLabel?: string;
-  /** Muestra tara, bruto y neto de cada registro (Despacho Posta). */
+  /** Muestra tara, bruto y neto de cada registro (Despacho Posta y Traslado con pesaje). */
   pesos?: boolean;
+  /** Muestra la columna Lote (Despacho Posta). */
+  lote?: boolean;
   /** Códigos (normalizados) alistados en las pre-órdenes: esas filas se ven en verde. */
   enPicking?: Set<string>;
 }) {
@@ -141,7 +144,7 @@ function TablaProductos({
           <th className="w-20 text-center">Unds</th>
           {pesos ? (
             <>
-              <th className="w-24">Lote</th>
+              {lote && <th className="w-24">Lote</th>}
               <th className="w-24 text-right">Tara (kg)</th>
               <th className="w-28 text-right">Bruto (kg)</th>
               <th className="w-28 text-right">Neto (kg)</th>
@@ -189,7 +192,7 @@ function TablaProductos({
             <td className="text-center">{f.unds}</td>
             {pesos ? (
               <>
-                <td className={cn('font-semibold', otroLote(f) && 'text-red-700')}>{f.lote ?? '—'}</td>
+                {lote && <td className={cn('font-semibold', otroLote(f) && 'text-red-700')}>{f.lote ?? '—'}</td>}
                 <td className="text-right text-muted-foreground">{kg(f.taraKg)}</td>
                 <td className="text-right">{kg(f.pesoKg)}</td>
                 <td className="text-right font-bold text-emerald-700">{kg(f.netoKg)}</td>
@@ -410,9 +413,11 @@ export interface ConfigRegistroProductos<O extends OrdenRegistro> {
   pickingTipo: TipoPicking;
   /** Módulo de permisos cuyas acciones (eliminar, cerrar) habilitan los botones; sin él se permite todo. */
   modulo?: string;
-  /** Traslado: se pistolea la etiqueta directo a la orden, sin báscula (queda en proceso hasta acondicionarse). */
+  /** Traslado: cada etiqueta se pesa en la báscula al pistolearla (sale de inventario con ese peso, no con el de la etiqueta). */
+  pesarAlTrasladar?: boolean;
+  /** Traslado: se pistolea la etiqueta directo a la orden (queda en proceso hasta acondicionarse). */
   useRegistrar?: (ordenId: string) => {
-    mutateAsync: (v: { codigo: string }) => Promise<ItemTraslado>;
+    mutateAsync: (v: { codigo: string; pesoKg?: number; taraKg?: number }) => Promise<ItemTraslado>;
     isPending: boolean;
   };
 }
@@ -430,6 +435,8 @@ const CONFIG_TRASLADO: ConfigRegistroProductos<OrdenTraslado> = {
   useCerrar: useCerrarTraslado,
   pickingTipo: 'traslado',
   useRegistrar: useRegistrarTraslado,
+  // Acondicionamiento recibe el producto con el peso real: todo lo que entra a la OT se pesa.
+  pesarAlTrasladar: true,
 };
 
 const SIN_REGISTRO = {
@@ -463,6 +470,7 @@ export function RegistroProductosPage<O extends OrdenRegistro>({
   const [orden, setOrden] = useState<O | null>(null);
   // Despacho Posta: arrume en la báscula (tara base + tara de cada etiqueta, salvo cero 0→) y se pistolean sus canastillas.
   const modoPesajeIndividual = Boolean(config.pesajeIndividualPorEtiqueta);
+  const pesarAlTrasladar = Boolean(config.pesarAlTrasladar);
   const [tabPosta, setTabPosta] = useState<'registro' | 'reporte' | 'totales'>('registro');
   const [loteEscrito, setLoteEscrito] = useState('');
   // Posta: con el modo eliminar activo, cada código pistoleado sale de la orden.
@@ -497,6 +505,9 @@ export function RegistroProductosPage<O extends OrdenRegistro>({
   const [cero, setCero] = useState(false);
   // Posta: tara base del arrume (canastilla base), se descuenta una sola vez.
   const [estiba, setEstiba] = useState('0');
+  // Traslado con pesaje: tara que se descuenta a cada lectura (canastilla/caja) y último registro pesado.
+  const [taraTraslado, setTaraTraslado] = useState('0');
+  const [ultimoPesado, setUltimoPesado] = useState<ItemTraslado | null>(null);
   const [alerta, setAlerta] = useState<{ id: number; texto: string; ok?: boolean } | null>(null);
   const [alertaDiferencia, setAlertaDiferencia] = useState<string | null>(null);
   const [confirmarQuitar, setConfirmarQuitar] = useState<PorQuitar | null>(null);
@@ -512,7 +523,7 @@ export function RegistroProductosPage<O extends OrdenRegistro>({
   const [fueraPicking, setFueraPicking] = useState<{ codigo: string; mensaje: string } | null>(null);
   const picking = usePicking(tipo, orden?.tienda ? null : orden?.id ?? null);
   const registrandoCodigo =
-    agregar.isPending || registrar.isPending || (modoPesajeIndividual && (iniciar.isPending || leyendo));
+    agregar.isPending || registrar.isPending || ((modoPesajeIndividual || pesarAlTrasladar) && (iniciar.isPending || leyendo));
   // Posta con varias pre-órdenes (tiendas): la canastilla autorizada va a la remisión de una tienda.
   const tiendasFuera = tipo === 'posta' ? (picking.data?.preordenes ?? []) : [];
   const elegirTienda = tiendasFuera.length >= 2;
@@ -582,6 +593,7 @@ export function RegistroProductosPage<O extends OrdenRegistro>({
     setCero(false);
     setPeso('0.00');
     setEstiba('0');
+    setUltimoPesado(null);
     setVista('orden');
   }
 
@@ -643,9 +655,34 @@ export function RegistroProductosPage<O extends OrdenRegistro>({
     }
 
     try {
-      const r = await registrar.mutateAsync({ codigo: valor });
+      let pesaje: { pesoKg: number; taraKg: number } | undefined;
+      if (pesarAlTrasladar) {
+        // Todo lo que entra a la OT se pesa: se lee la báscula en el momento del pistoleo. Si la
+        // báscula no responde, vale el peso digitado en la casilla (p. ej. báscula sin conexión).
+        const leido = await leerBascula();
+        const bruto = leido ?? Number(peso);
+        const tara = Number(taraTraslado) || 0;
+        const rechazar = (texto: string) => {
+          setCodigo('');
+          avisar(texto);
+          enfocarCodigo();
+          return null;
+        };
+        if (!Number.isFinite(bruto) || bruto <= 0) {
+          return rechazar(leido == null ? 'La báscula no respondió: pon el producto en la báscula y vuelve a pistolear, o digita el peso.' : 'Pon el producto en la báscula antes de pistolear la etiqueta.');
+        }
+        if (bruto - tara <= 0) return rechazar(`El peso (${kg(bruto)} kg) debe ser mayor que la tara (${kg(tara)} kg).`);
+        pesaje = { pesoKg: bruto, taraKg: tara };
+      }
+      const r = await registrar.mutateAsync({ codigo: valor, ...pesaje });
       setCodigo('');
-      avisar(`${r.productoNombre} · ${kg(r.netoEtiquetaKg)} kg en la orden.`, true);
+      if (pesaje) {
+        setUltimoPesado(r);
+        const dif = r.netoKg - r.netoEtiquetaKg;
+        avisar(`${r.productoNombre} · etiqueta ${kg(r.netoEtiquetaKg)} kg · báscula ${kg(r.netoKg)} kg (${dif >= 0 ? '+' : ''}${kg(dif)}).`, true);
+      } else {
+        avisar(`${r.productoNombre} · ${kg(r.netoEtiquetaKg)} kg en la orden.`, true);
+      }
       enfocarCodigo();
       return null;
     } catch (err) {
@@ -800,6 +837,14 @@ export function RegistroProductosPage<O extends OrdenRegistro>({
         { label: 'Neto (kg)', valor: kg(totales.kg), color: 'text-emerald-700' },
         { label: 'Bruto (kg)', valor: kg(totales.bruto), color: 'text-red-600' },
         { label: 'Diferencia (kg)', valor: kg(totales.diff), color: 'text-blue-700' },
+      ]
+    : pesarAlTrasladar
+    ? [
+        { label: 'Etiquetas', valor: String(totales.empaques) },
+        { label: 'Unds', valor: String(totales.unds) },
+        { label: 'Etiqueta (kg)', valor: kg(totales.etiquetaKg) },
+        { label: 'Báscula (kg)', valor: kg(totales.kg), color: 'text-emerald-700' },
+        { label: 'Diferencia (kg)', valor: kg(totales.diff), color: Math.abs(totales.diff) > 0.5 * Math.max(totales.empaques, 1) ? 'text-red-600' : 'text-blue-700' },
       ]
     : [
         { label: 'Etiquetas', valor: String(totales.empaques) },
@@ -1004,6 +1049,64 @@ export function RegistroProductosPage<O extends OrdenRegistro>({
         >
           <Trash2 className="size-5" />
         </Button>
+        {pesarAlTrasladar && (
+          <>
+        <div className="w-24">
+          <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Tara (kg)</span>
+          <input
+            value={taraTraslado}
+            onChange={(e) => setTaraTraslado(soloDecimal(e.target.value))}
+            onFocus={(e) => e.currentTarget.select()}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') enfocarCodigo();
+            }}
+            inputMode="decimal"
+            title="Tara que se descuenta de cada lectura de la báscula (canastilla o caja)"
+            aria-label="Tara en kg"
+            className="mt-1 h-12 w-full rounded-lg border-2 border-input bg-background px-3 text-right text-lg font-bold tabular-nums outline-none focus:border-primary"
+          />
+        </div>
+        <div className="w-36">
+          <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Báscula (kg)</span>
+          <input
+            value={peso}
+            onChange={(e) => setPeso(soloDecimal(e.target.value))}
+            onFocus={(e) => e.currentTarget.select()}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') enfocarCodigo();
+            }}
+            inputMode="decimal"
+            title="Se lee de la báscula al pistolear cada etiqueta; si la báscula no responde, vale este valor"
+            aria-label="Peso de la báscula en kg"
+            className="mt-1 h-12 w-full rounded-lg border-2 border-input bg-background px-3 text-right text-2xl font-bold tabular-nums outline-none focus:border-primary"
+          />
+        </div>
+        <Button
+          variant="outline"
+          className="h-12 w-12 p-0"
+          onClick={() => void leerBascula().then(() => enfocarCodigo())}
+          disabled={leyendo}
+          title="Leer báscula"
+          aria-label="Leer báscula"
+        >
+          {leyendo ? <LoaderCircle className="size-5 animate-spin" /> : <Gauge className="size-5" />}
+        </Button>
+        <div className="min-w-56 rounded-lg border-2 border-dashed border-border px-3 py-1.5 text-sm tabular-nums" aria-live="polite">
+          <span className="block text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Último pesado</span>
+          {ultimoPesado ? (
+            <span className="font-semibold">
+              {ultimoPesado.productoNombre}: etiqueta {kg(ultimoPesado.netoEtiquetaKg)} · báscula{' '}
+              <span className="text-emerald-700">{kg(ultimoPesado.netoKg)}</span>{' '}
+              <span className={cn('text-xs', Math.abs(ultimoPesado.netoKg - ultimoPesado.netoEtiquetaKg) > 0.5 ? 'text-red-600' : 'text-muted-foreground')}>
+                ({ultimoPesado.netoKg - ultimoPesado.netoEtiquetaKg >= 0 ? '+' : ''}{kg(ultimoPesado.netoKg - ultimoPesado.netoEtiquetaKg)} kg)
+              </span>
+            </span>
+          ) : (
+            <span className="text-muted-foreground">Pon el producto en la báscula y pistolea su etiqueta.</span>
+          )}
+        </div>
+          </>
+        )}
         {modoPesajeIndividual && (
           <>
         <div className="w-24">
@@ -1111,7 +1214,8 @@ export function RegistroProductosPage<O extends OrdenRegistro>({
             {tabPosta !== 'totales' ? (
               <TablaProductos
                 items={listaTab}
-                pesos={modoPesajeIndividual}
+                pesos={modoPesajeIndividual || pesarAlTrasladar}
+                lote={modoPesajeIndividual}
                 enPicking={codigosPicking}
                 vacio={
                   !modoPesajeIndividual
@@ -1138,6 +1242,7 @@ export function RegistroProductosPage<O extends OrdenRegistro>({
                     <th className="w-24 text-right">Tara (kg)</th>
                     <th className="w-28 text-right">Bruto (kg)</th>
                     <th className="w-28 text-right">Neto (kg)</th>
+                    {pesarAlTrasladar && <th className="w-28 text-right">Etiqueta (kg)</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
@@ -1150,6 +1255,7 @@ export function RegistroProductosPage<O extends OrdenRegistro>({
                       <td className="text-right text-muted-foreground">{kg(g.tara)}</td>
                       <td className="text-right">{kg(modoPesajeIndividual ? g.etiqueta + g.tara : g.bruto)}</td>
                       <td className="text-right font-bold text-emerald-700">{kg(modoPesajeIndividual ? g.etiqueta : g.kg)}</td>
+                      {pesarAlTrasladar && <td className="text-right text-muted-foreground">{kg(g.etiqueta)}</td>}
                     </tr>
                   ))}
                 </tbody>
