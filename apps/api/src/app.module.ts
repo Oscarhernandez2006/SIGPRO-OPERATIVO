@@ -71,6 +71,8 @@ import { InventoryOrderModule } from './modules/inventory-order/inventory-order.
     PickingModule,
     InventariosModule,
     ClientModule,
+    // Órdenes de inventario (punteo) que la terminal móvil consulta y marca.
+    InventoryOrderModule,
   ],
   controllers: [HealthController],
 })
