@@ -52,6 +52,10 @@
           "!.gitignore",
           "!*.part"
         ]
+      },
+      {
+        "from": "actualizar",
+        "to": "actualizar"
       }
     ],
     "win": {

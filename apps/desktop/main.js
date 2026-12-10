@@ -1211,9 +1211,79 @@ function setUpdateState(patch) {
 ipcMain.handle('update:get-state', () => ({ ...updateState, appVersion: app.getVersion() }));
 ipcMain.handle('update:install', () => {
   if (updateState.status !== 'downloaded') return { ok: false };
-  setImmediate(() => autoUpdater.quitAndInstall(true, true));
+  setImmediate(() => void instalarActualizacion());
   return { ok: true };
 });
+
+// ---- Instalación sin UAC -----------------------------------------------------------------------
+// El instalador es por máquina (Archivos de programa), así que electron-updater pediría la
+// contraseña de administrador al instalar. En su lugar: se copia el instalador descargado a la
+// carpeta compartida de ProgramData, se dispara la tarea programada "SIGPRO Operativo - Actualizar"
+// (SYSTEM; la registra el instalador y verifica el SHA-512 contra GitHub antes de instalar), la app
+// se cierra y un PowerShell del usuario vuelve a abrirla cuando la tarea termina. Si la tarea no
+// existe (instalación anterior a esta versión) se usa el camino normal con UAC.
+const TAREA_ACTUALIZAR = 'SIGPRO Operativo - Actualizar';
+const dirActualizacion = () => path.join(process.env.ProgramData || 'C:\\ProgramData', 'SIGPRO Operativo', 'actualizacion');
+let archivoDescargado = null;
+
+function tareaActualizarExiste() {
+  return new Promise((resolve) => {
+    const p = spawn('schtasks.exe', ['/Query', '/TN', TAREA_ACTUALIZAR], { windowsHide: true });
+    p.on('error', () => resolve(false));
+    p.on('close', (code) => resolve(code === 0));
+  });
+}
+
+let instalando = false;
+
+/** Instala la actualización descargada; con `relanzar` la app se vuelve a abrir al terminar. */
+async function instalarActualizacion(relanzar = true) {
+  if (instalando) return;
+  instalando = true;
+  if (process.platform !== 'win32' || !archivoDescargado || !fs.existsSync(archivoDescargado) || !(await tareaActualizarExiste())) {
+    logUpdater('INFO', 'Instalación con electron-updater (UAC).');
+    autoUpdater.quitAndInstall(true, relanzar);
+    return;
+  }
+  try {
+    const pendiente = path.join(dirActualizacion(), 'pendiente');
+    fs.mkdirSync(pendiente, { recursive: true });
+    for (const viejo of fs.readdirSync(pendiente)) fs.rmSync(path.join(pendiente, viejo), { force: true });
+    const destino = path.join(pendiente, path.basename(archivoDescargado));
+    fs.copyFileSync(archivoDescargado, destino);
+    fs.rmSync(path.join(dirActualizacion(), 'resultado.json'), { force: true });
+    logUpdater('INFO', `Instalador copiado a ${destino}; disparando la tarea ${TAREA_ACTUALIZAR}${relanzar ? ' y relanzando al terminar' : ''}.`);
+    // Ayudante del lado del usuario: dispara la tarea, espera a que termine y vuelve a abrir la app.
+    const script = [
+      `$t = '${TAREA_ACTUALIZAR}'`,
+      `$exe = '${process.execPath.replace(/'/g, "''")}'`,
+      `$res = '${path.join(dirActualizacion(), 'resultado.json').replace(/'/g, "''")}'`,
+      'Start-Sleep -Seconds 2',
+      'schtasks.exe /Run /TN $t | Out-Null',
+      ...(relanzar
+        ? [
+            '$fin = (Get-Date).AddMinutes(10)',
+            '$gracia = (Get-Date).AddSeconds(30)',
+            // Espera a que la tarea escriba resultado.json; si en 30 s no arrancó (o ya no está corriendo) sigue adelante.
+            'do { Start-Sleep -Seconds 2; $estado = [string](Get-ScheduledTask -TaskName $t -ErrorAction SilentlyContinue).State } while (-not (Test-Path $res) -and ($estado -eq "Running" -or (Get-Date) -lt $gracia) -and (Get-Date) -lt $fin)',
+            'Start-Sleep -Seconds 1',
+            'Start-Process -FilePath $exe',
+          ]
+        : []),
+    ].join('; ');
+    const hijo = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-Command', script], {
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: true,
+    });
+    hijo.unref();
+    autoUpdater.autoInstallOnAppQuit = false;
+    app.quit();
+  } catch (err) {
+    logUpdater('ERROR', `No se pudo instalar sin UAC: ${String(err?.message ?? err)}; se usa electron-updater.`);
+    autoUpdater.quitAndInstall(true, relanzar);
+  }
+}
 
 /** Ventana pequeña que muestra el progreso de la actualización al abrir. */
 function crearSplash() {
@@ -1255,8 +1325,15 @@ function actualizarSplash(splash, texto, percent) {
 
 function configurarUpdater() {
   autoUpdater.autoDownload = true;
-  autoUpdater.autoInstallOnAppQuit = true;
+  // Al cerrar la app con una actualización descargada, electron-updater lanzaría el instalador
+  // (con UAC). Se desactiva: la instala la tarea SYSTEM (ver instalarActualizacion) sin relanzar.
+  autoUpdater.autoInstallOnAppQuit = false;
   autoUpdater.logger = { info: (m) => logUpdater('INFO', m), warn: (m) => logUpdater('WARN', m), error: (m) => logUpdater('ERROR', m), debug: () => {} };
+  app.on('before-quit', (e) => {
+    if (instalando || updateState.status !== 'downloaded') return;
+    e.preventDefault();
+    void instalarActualizacion(false);
+  });
 
   autoUpdater.on('checking-for-update', () => setUpdateState({ status: 'checking', error: null }));
   autoUpdater.on('update-not-available', () => setUpdateState({ status: 'up-to-date' }));
@@ -1264,9 +1341,10 @@ function configurarUpdater() {
     setUpdateState({ status: 'downloading', version: info.version, percent: 0 }),
   );
   autoUpdater.on('download-progress', (p) => setUpdateState({ status: 'downloading', percent: p.percent }));
-  autoUpdater.on('update-downloaded', (info) =>
-    setUpdateState({ status: 'downloaded', version: info.version, percent: 100 }),
-  );
+  autoUpdater.on('update-downloaded', (info) => {
+    archivoDescargado = info.downloadedFile ?? null;
+    setUpdateState({ status: 'downloaded', version: info.version, percent: 100 });
+  });
   autoUpdater.on('error', (err) => {
     logUpdater('ERROR', String(err?.stack ?? err));
     setUpdateState({ status: 'error', error: String(err?.message ?? err) });
@@ -1305,7 +1383,8 @@ function actualizarAlAbrir(splash) {
       actualizarSplash(splash, `Descargando actualización… ${Math.round(p.percent)}%`, p.percent);
     const alDescargada = (info) => {
       actualizarSplash(splash, `Instalando la versión ${info.version}…`, 100);
-      setTimeout(() => autoUpdater.quitAndInstall(true, true), 800);
+      // El listener global ya guardó `archivoDescargado`; aquí solo se arranca la instalación.
+      setTimeout(() => void instalarActualizacion(), 800);
       fin(true);
     };
     const alError = () => fin(false);

@@ -7,10 +7,19 @@
 !macro customInstall
   DetailPrint "Soporte remoto (RustDesk): configurando en segundo plano..."
   Exec 'powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "$INSTDIR\resources\rustdesk\instalar.ps1" -Recursos "$INSTDIR\resources\rustdesk"'
+  ; Tarea SYSTEM que instala las próximas actualizaciones sin pedir la contraseña de Windows.
+  DetailPrint "Actualizaciones sin contraseña: registrando tarea..."
+  Exec 'powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "$INSTDIR\resources\actualizar\instalar-tarea.ps1" -Recursos "$INSTDIR\resources\actualizar"'
 !macroend
 
 !macro customUnInstall
-  ; RustDesk se deja instalado (sigue sirviendo para soporte); solo se quita la tarea de SIGPRO.
-  nsExec::ExecToLog 'schtasks.exe /Delete /TN "SIGPRO Operativo - RustDesk" /F'
-  Pop $0
+  ; RustDesk se deja instalado (sigue sirviendo para soporte); solo se quitan las tareas de SIGPRO.
+  ; En una actualización (el instalador nuevo desinstala el anterior) no se tocan: la tarea
+  ; "Actualizar" es justamente la que está instalando y el instalador nuevo las vuelve a registrar.
+  ${ifNot} ${isUpdated}
+    nsExec::ExecToLog 'schtasks.exe /Delete /TN "SIGPRO Operativo - RustDesk" /F'
+    Pop $0
+    nsExec::ExecToLog 'schtasks.exe /Delete /TN "SIGPRO Operativo - Actualizar" /F'
+    Pop $0
+  ${endIf}
 !macroend
