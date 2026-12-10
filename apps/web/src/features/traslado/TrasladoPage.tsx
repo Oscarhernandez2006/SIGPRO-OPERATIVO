@@ -498,7 +498,8 @@ export function RegistroProductosPage<O extends OrdenRegistro>({
   const invalidarArrume = useInvalidarArrume(tipo, ordenId);
 
   const [codigo, setCodigo] = useState('');
-  const { peso, setPeso, leyendo, error: errorBascula, leerBascula } = useBascula('0.00');
+  // Traslado pesa cada etiqueta: igual que embalaje, nunca se toma un peso inestable.
+  const { peso, setPeso, leyendo, error: errorBascula, leerBascula } = useBascula('0.00', { esperarEstable: pesarAlTrasladar });
   // Posta: PC sin báscula (o que no respondió): los arrumes se abren sin pesar al pistolear.
   const [sinBascula, setSinBascula] = useState(() => !isDesktop());
   // Posta: cero activo (0→) = no se descuenta la tara de cada etiqueta pistoleada.
