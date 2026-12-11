@@ -1236,6 +1236,27 @@ function tareaActualizarExiste() {
 
 let instalando = false;
 
+// Último intento de instalar al abrir (versión y hora), para no entrar en ciclo si la instalación falla.
+const INTENTO_VIGENTE_MS = 30 * 60_000;
+const archivoIntento = () => path.join(app.getPath('userData'), 'actualizacion-intento.json');
+
+function intentoReciente(version) {
+  try {
+    const i = JSON.parse(fs.readFileSync(archivoIntento(), 'utf8'));
+    return i.version === version && Date.now() - Number(i.at) < INTENTO_VIGENTE_MS;
+  } catch {
+    return false;
+  }
+}
+
+function registrarIntento(version) {
+  try {
+    fs.writeFileSync(archivoIntento(), JSON.stringify({ version, at: Date.now() }));
+  } catch {
+    // Sin registro solo se pierde la protección contra el ciclo.
+  }
+}
+
 /** Instala la actualización descargada; con `relanzar` la app se vuelve a abrir al terminar. */
 async function instalarActualizacion(relanzar = true) {
   if (instalando) return;
@@ -1391,6 +1412,14 @@ function actualizarAlAbrir(splash) {
     const alProgreso = (p) =>
       actualizarSplash(splash, `Descargando actualización… ${Math.round(p.percent)}%`, p.percent);
     const alDescargada = (info) => {
+      // Anti-ciclo: si ya se intentó instalar esta versión hace poco y la app sigue en la anterior,
+      // la instalación falló; se abre la versión actual en vez de cerrarse otra vez.
+      if (intentoReciente(info.version)) {
+        logUpdater('WARN', `La versión ${info.version} ya se intentó instalar hace poco y la app sigue en ${app.getVersion()}: se abre sin reinstalar.`);
+        fin(false);
+        return;
+      }
+      registrarIntento(info.version);
       actualizarSplash(splash, `Instalando la versión ${info.version}…`, 100);
       // El listener global ya guardó `archivoDescargado`; aquí solo se arranca la instalación.
       setTimeout(() => void instalarActualizacion(), 800);

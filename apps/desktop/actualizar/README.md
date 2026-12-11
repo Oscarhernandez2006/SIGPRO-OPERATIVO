@@ -13,7 +13,8 @@ instala las versiones siguientes.
 2. **La app descarga la versión nueva** (electron-updater, GitHub Releases) como siempre.
 3. **Al instalar** (`instalarActualizacion` en `main.js`: botón *Instalar*, al abrir la app con una
    versión nueva, o al cerrar la app con una descargada) la app copia el `.exe` a `pendiente\`,
-   dispara la tarea, deja un PowerShell oculto del usuario esperando y se cierra.
+   lanza un PowerShell oculto del usuario (con `cmd /c start`: lanzado como proceso *detached*
+   PowerShell muere al arrancar) que dispara la tarea, y se cierra.
 4. **La tarea** (`actualizar.ps1`) comprueba que el SHA-512 del instalador sea exactamente el que
    publica GitHub en `latest.yml` (si no, lo borra y no instala), lo ejecuta con `/S` y escribe
    `resultado.json`.
@@ -21,6 +22,17 @@ instala las versiones siguientes.
 
 Si la tarea no existe (estación con una versión anterior a esta) o algo falla, se usa el camino
 normal de electron-updater, que pide la contraseña una vez; a partir de esa versión ya no la pide.
+
+**Respaldos para que una estación no quede sin abrir:**
+
+- La tarea también corre **al encender el equipo y al iniciar sesión**: si quedó un instalador en
+  `pendiente\` lo instala; si no hay nada, no hace nada.
+- **Anti-ciclo:** si al abrir la app ya intentó instalar esa misma versión hace menos de 30 minutos
+  y sigue en la anterior, abre la versión actual en vez de volver a cerrarse
+  (`%APPDATA%\SIGPRO Operativo\actualizacion-intento.json`).
+- Estaciones con la 1.1.25 o anterior (ayudante sin el arreglo): basta disparar la tarea una vez a
+  mano, sin contraseña, con `schtasks /Run /TN "SIGPRO Operativo - Actualizar"` después de que la
+  app haya descargado la versión nueva.
 
 ## Revisar una estación
 

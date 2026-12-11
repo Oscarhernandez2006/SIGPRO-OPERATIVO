@@ -29,9 +29,10 @@ function Terminar([bool]$ok, [string]$mensaje, [string]$version = '') {
 }
 
 Remove-Item $resultado -Force -ErrorAction SilentlyContinue
-Log '== actualizar.ps1 =='
 $exe = Get-ChildItem $pendiente -Filter 'SIGPRO-Operativo-Setup-*.exe' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-if (-not $exe) { Terminar $false 'No hay instalador pendiente.' }
+# Disparo de respaldo (al encender / al iniciar sesión) sin nada que instalar: no hace nada.
+if (-not $exe) { exit 0 }
+Log '== actualizar.ps1 =='
 
 # --- Verificación contra GitHub -------------------------------------------------------------------
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -47,7 +48,10 @@ $version = ([regex]::Match($yml, '(?m)^version:\s*(\S+)')).Groups[1].Value
 $shaEsperado = $null
 $bloque = [regex]::Match($yml, "(?s)url:\s*$([regex]::Escape($exe.Name))\s*\r?\n\s*sha512:\s*(\S+)")
 if ($bloque.Success) { $shaEsperado = $bloque.Groups[1].Value }
-if (-not $shaEsperado) { Terminar $false "El instalador $($exe.Name) no es la última versión publicada ($version); no se instala." }
+if (-not $shaEsperado) {
+  Remove-Item $exe.FullName -Force -ErrorAction SilentlyContinue
+  Terminar $false "El instalador $($exe.Name) no es la última versión publicada ($version); se descartó."
+}
 $hash = [Security.Cryptography.SHA512]::Create()
 $stream = [IO.File]::OpenRead($exe.FullName)
 try { $shaReal = [Convert]::ToBase64String($hash.ComputeHash($stream)) } finally { $stream.Dispose() }

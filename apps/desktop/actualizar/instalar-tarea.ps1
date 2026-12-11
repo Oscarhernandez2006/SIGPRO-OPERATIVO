@@ -22,7 +22,8 @@ Log "== instalar-tarea.ps1 (recursos: $Recursos) =="
 & icacls.exe $base /grant '*S-1-5-32-545:(OI)(CI)M' /T /Q 2>&1 | Out-Null
 
 $existente = Get-ScheduledTask -TaskName $tarea -ErrorAction SilentlyContinue
-if ($existente -and (($existente.Actions | ForEach-Object { $_.Arguments }) -join ' ') -like "*$script*") {
+# Ya registrada con este script y con los disparadores de respaldo (al encender y al iniciar sesión).
+if ($existente -and (($existente.Actions | ForEach-Object { $_.Arguments }) -join ' ') -like "*$script*" -and @($existente.Triggers).Count -ge 2) {
   Log "Tarea '$tarea' ya registrada."
   exit 0
 }
@@ -32,7 +33,10 @@ try {
   $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
   $ajustes = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
     -ExecutionTimeLimit (New-TimeSpan -Minutes 15) -MultipleInstances IgnoreNew -StartWhenAvailable
-  Register-ScheduledTask -TaskName $tarea -Action $accion -Principal $principal -Settings $ajustes `
+  # Respaldo: si la app dejó un instalador en pendiente\ y no logró dispararla, se instala al
+  # encender el equipo o al iniciar sesión (sin instalador pendiente la tarea no hace nada).
+  $disparadores = @((New-ScheduledTaskTrigger -AtStartup), (New-ScheduledTaskTrigger -AtLogOn))
+  Register-ScheduledTask -TaskName $tarea -Action $accion -Principal $principal -Settings $ajustes -Trigger $disparadores `
     -Description 'Instala la actualización de SIGPRO Operativo que la app deja en ProgramData, sin pedir contraseña.' -Force | Out-Null
   # Lectura + ejecución para Usuarios: la app la dispara sin UAC.
   $sched = New-Object -ComObject 'Schedule.Service'
