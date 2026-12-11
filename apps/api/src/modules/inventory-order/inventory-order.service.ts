@@ -27,19 +27,27 @@ const inicioJornada = () => new Date(plantDateOnly().getTime() + (PLANT_DAY_CUTO
  * En ambas la unidad que se puntea es la canastilla madre; pistolear un empaque puntea su madre.
  */
 
-/** Canastilla de desposte cerrada que sigue en inventario: no está en ningún despacho ni traslado. */
+/** Canastilla de desposte cerrada que sigue en inventario: no está en ningún despacho ni traslado y no se eliminó (tiene empaques vigentes). */
 const canastillaEnInventario = {
   cerradaAt: { not: null },
   codigo: { not: null },
   despacho: { is: null },
   traslado: { is: null },
+  etiquetas: { some: { deletedAt: null } },
 } satisfies Prisma.RotuladoCanastillaWhereInput;
 
 /** Canastilla de acondicionamiento cerrada que sigue en inventario. */
 const acondCanastillaEnInventario = {
   cerradaAt: { not: null },
   despacho: { is: null },
+  traslado: { is: null },
+  etiquetas: { some: { deletedAt: null } },
 } satisfies Prisma.AcondicionamientoCanastillaWhereInput;
+
+/** Ítem de la O.I. cuya canastilla sigue teniendo empaques: las eliminadas no se cuentan en el punteo. */
+const itemVigente = {
+  OR: [{ canastilla: { etiquetas: { some: { deletedAt: null } } } }, { acondCanastilla: { etiquetas: { some: { deletedAt: null } } } }],
+} satisfies Prisma.InventoryOrderItemWhereInput;
 
 /** Las canastillas no tienen bodega: están donde están sus empaques. */
 const enBodega = (bodegaId: string) => ({ etiquetas: { some: { bodegaId, deletedAt: null } } });
@@ -80,6 +88,7 @@ const itemSelect = {
       productionOrder: { select: { opNumber: true, processDate: true } },
       despacho: { select: { canalDispatchOrder: { select: { dcNumber: true } } } },
       traslado: { select: { transferOrder: { select: { otNumber: true } } } },
+      _count: { select: { etiquetas: { where: { deletedAt: null } } } },
     },
   },
   acondCanastilla: {
@@ -95,6 +104,8 @@ const itemSelect = {
       tienda: { select: { codigo: true, nombre: true } },
       conditioningOrder: { select: { ocNumber: true, processDate: true } },
       despacho: { select: { canalDispatchOrder: { select: { dcNumber: true } } } },
+      traslado: { select: { transferOrder: { select: { otNumber: true } } } },
+      _count: { select: { etiquetas: { where: { deletedAt: null } } } },
     },
   },
 } as const;
@@ -373,7 +384,9 @@ export class InventoryOrderService {
     ]);
     const nombre = (uid: string | null) => (uid ? (usuarios.find((u) => u.id === uid)?.fullName ?? '—') : null);
     const { items, ...orden } = o;
+    // Canastillas eliminadas (sin empaques vigentes) después de tomar la foto: no se cuentan.
     const filas = items
+      .filter((i) => ((i.canastilla ?? i.acondCanastilla)?._count.etiquetas ?? 0) > 0)
       .map((i) => ({ ...this.itemDto(i, productos), punteadaPor: nombre(i.punteadaById) }))
       .sort(
         (a, b) =>
@@ -430,14 +443,14 @@ export class InventoryOrderService {
       }
       const c = await this.prisma.acondicionamientoCanastilla.findUniqueOrThrow({
         where: { id: madre.id },
-        select: { id: true, cerradaAt: true, despacho: { select: { id: true } }, etiquetas: { where: { deletedAt: null }, select: { bodegaId: true }, take: 1 } },
+        select: { id: true, cerradaAt: true, despacho: { select: { id: true } }, traslado: { select: { id: true } }, etiquetas: { where: { deletedAt: null }, select: { bodegaId: true }, take: 1 } },
       });
       const existente = await this.prisma.inventoryOrderItem.findFirst({ where: { inventoryOrderId: oi.id, acondCanastillaId: c.id }, select: { id: true, punteadaAt: true } });
       if (existente) {
         itemId = await this.marcar(existente, madre.codigo, ctx, ahora);
       } else {
-        if (!c.cerradaAt || c.despacho) {
-          throw new BadRequestException(`La canastilla ${madre.codigo} no está en inventario (abierta o despachada).`);
+        if (!c.cerradaAt || c.despacho || c.traslado) {
+          throw new BadRequestException(`La canastilla ${madre.codigo} no está en inventario (abierta, despachada o trasladada).`);
         }
         if (oi.bodegaId && c.etiquetas[0]?.bodegaId !== oi.bodegaId) {
           throw new BadRequestException(`La canastilla ${madre.codigo} no está en la bodega que se está punteando.`);
@@ -448,8 +461,8 @@ export class InventoryOrderService {
 
     const [item, total, punteadas] = await Promise.all([
       this.prisma.inventoryOrderItem.findUniqueOrThrow({ where: { id: itemId }, select: itemSelect }),
-      this.prisma.inventoryOrderItem.count({ where: { inventoryOrderId: oi.id } }),
-      this.prisma.inventoryOrderItem.count({ where: { inventoryOrderId: oi.id, punteadaAt: { not: null } } }),
+      this.prisma.inventoryOrderItem.count({ where: { inventoryOrderId: oi.id, ...itemVigente } }),
+      this.prisma.inventoryOrderItem.count({ where: { inventoryOrderId: oi.id, punteadaAt: { not: null }, ...itemVigente } }),
     ]);
     const productos = await this.productos([item]);
     return { item: this.itemDto(item, productos), total, punteadas };
@@ -513,7 +526,17 @@ export class InventoryOrderService {
       where: { id: oi.id },
       data: { status: DispatchOrderStatus.facturado, closedAt: new Date(), closedById: ctx.userId },
     });
-    const faltantes = await this.prisma.inventoryOrderItem.count({ where: { inventoryOrderId: oi.id, punteadaAt: null } });
+    // Faltantes: sin puntear, que no salieron (despacho/traslado) y no se eliminaron.
+    const faltantes = await this.prisma.inventoryOrderItem.count({
+      where: {
+        inventoryOrderId: oi.id,
+        punteadaAt: null,
+        OR: [
+          { canastilla: { despacho: { is: null }, traslado: { is: null }, etiquetas: { some: { deletedAt: null } } } },
+          { acondCanastilla: { despacho: { is: null }, traslado: { is: null }, etiquetas: { some: { deletedAt: null } } } },
+        ],
+      },
+    });
     return { ok: true, faltantes };
   }
 
@@ -574,8 +597,8 @@ export class InventoryOrderService {
     const p = productos.get(c.productId);
     const salida = c.despacho
       ? `DC${c.despacho.canalDispatchOrder.dcNumber}`
-      : i.canastilla?.traslado
-        ? `OT${i.canastilla.traslado.transferOrder.otNumber}`
+      : c.traslado
+        ? `OT${c.traslado.transferOrder.otNumber}`
         : null;
     return {
       id: i.id,
