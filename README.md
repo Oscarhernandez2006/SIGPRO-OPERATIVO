@@ -31,7 +31,7 @@ Misma base que PLANTA (pnpm monorepo):
 | Paquete | Qué es |
 | --- | --- |
 | `apps/api` | NestJS + Prisma, prefijo `/api`. Base: auth, usuarios, permisos, health. |
-| `apps/web` | React/Vite. Base: login, shell, menú, teclado en pantalla, báscula, impresora, parámetros de estación, usuarios, permisos. Módulos migrados: Beneficio (báscula camionera, báscula en pie, sacrificio, pieles, canal caliente), Desposte (etiquetado desposte y acondicionamiento) y Logística (canal fría, traslado acondicionamiento, despacho caliente/frío/posta). |
+| `apps/web` | React/Vite. Base: login, shell, menú, teclado en pantalla, báscula, impresora, parámetros de estación, usuarios, permisos. Módulos migrados: Beneficio (báscula camionera, báscula en pie, sacrificio, pieles, canal caliente), Desposte (etiquetado desposte y acondicionamiento) y Logística (canal fría, traslado porcionado, traslado inyectado, despacho caliente/frío/posta). |
 | `apps/desktop` | Electron: envuelve el build de `apps/web`, expone báscula serial, impresión RAW (ZPL), teclado táctil y auto-update vía `window.frigoDesktop`. |
 | `packages/database` | Schema Prisma y migraciones (copia del de PLANTA: la BD es compartida). |
 | `packages/shared` | Enums/tipos compartidos entre API y web. |
@@ -101,3 +101,18 @@ cerrada (`facturado`). Sin el parámetro la lista sigue siendo la de siempre.
 Además, como el administrativo puede **reabrir una OT** cuya OC ya etiquetó (solo para agregar
 productos), `TransferOrderService.quitar` no deja quitar productos de una OT cuando alguna OC
 suya tiene etiquetas.
+
+## Traslado Porcionado y Traslado Inyectado
+
+La OT guarda el tipo de acondicionamiento de su OC (`transfer_order.proceso`) y la estación la
+muestra en uno de dos módulos (`GET /transfer-orders?status=activo&proceso=...`):
+
+- **Traslado Porcionado** (`/traslado`, conserva los permisos del antiguo "Traslado
+  Acondicionamiento"): igual que Despacho Posta. Se sube el arrume a la báscula, se confirma el
+  bruto (con la tara de la canastilla base) y cada canastilla pistoleada descuenta del bruto su
+  neto y la tara de su etiqueta (salvo con el cero 0→). Cada producto queda con el neto de su
+  etiqueta y al confirmar el arrume (✓) la diferencia queda como su merma. A diferencia de Posta,
+  el arrume siempre se pesa. Cada operario tiene su propio arrume abierto en la orden (como Posta)
+  y solo se registra por arrume.
+- **Traslado Inyectado** (`/traslado-inyectado`): se pistolean las etiquetas, cada una entra con
+  el neto de su etiqueta (sin báscula), se cierra la orden y listo.

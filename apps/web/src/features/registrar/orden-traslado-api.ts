@@ -2,11 +2,15 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import type { OrdenDespachoStatus } from './orden-despacho-api';
 
+/** Tipo de acondicionamiento de la OT: define si sale en Traslado Porcionado o Traslado Inyectado. */
+export type ProcesoTraslado = 'porcionado' | 'inyectado';
+
 export interface OrdenTraslado {
   id: string;
   otNumber: number;
   registrationDate: string;
   processDate: string;
+  proceso: ProcesoTraslado;
   status: OrdenDespachoStatus;
   cliente: { id: string; nit: string | null; concepto: string };
 }
@@ -37,17 +41,20 @@ export function useCreateOrdenTraslado() {
   });
 }
 
-/** Tipo de las órdenes de traslado (se muestra junto al cliente). */
-export const TIPO_ORDEN_TRASLADO = 'TRASLADO A PROCESO';
+/** Tipo de las órdenes de traslado (se muestra junto al cliente), por módulo de la estación. */
+export const TIPO_ORDEN_TRASLADO: Record<ProcesoTraslado, string> = {
+  porcionado: 'TRASLADO PORCIONADO',
+  inyectado: 'TRASLADO INYECTADO',
+};
 
-/** Órdenes de traslado activas, de la más reciente a la más antigua. */
-export function useOrdenesTrasladoActivas() {
+/** Órdenes de traslado activas del módulo (porcionado o inyectado), de la más reciente a la más antigua. */
+export function useOrdenesTrasladoActivas(proceso: ProcesoTraslado) {
   return useQuery({
-    queryKey: ['transfer-orders', 'activas'],
+    queryKey: ['transfer-orders', 'activas', proceso],
     queryFn: async () =>
       (
         await api.get<{ data: OrdenTraslado[] }>('/transfer-orders', {
-          params: { status: 'activo', pageSize: 100 },
+          params: { status: 'activo', proceso, pageSize: 100 },
         })
       ).data.data,
     refetchInterval: 10000,
@@ -104,7 +111,7 @@ export function useItemsTraslado(otId: string | null) {
 export function useRegistrarTraslado(otId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (input: { codigo: string; pesoKg?: number; taraKg?: number; pin?: string }) =>
+    mutationFn: async (input: { codigo: string; pin?: string }) =>
       (await api.post<ItemTraslado>(`/transfer-orders/${otId}/items`, input)).data,
     onSuccess: () => qc.invalidateQueries({ queryKey: ['transfer-orders', otId, 'items'] }),
   });

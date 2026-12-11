@@ -4,7 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { DispatchOrderStatus, Prisma } from '@prisma/client';
+import { ConditioningProceso, DispatchOrderStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { normalizarCodigoBarras, tipoCodigoBarras } from '../../common/codigo-barras';
 import type { AuthContext } from '../../common/auth/auth-context';
@@ -36,7 +36,7 @@ const despachoSelect = { select: { canalDispatchOrder: { select: { dcNumber: tru
 const despachada = (dcNumber: number) => `ya fue despachada en la orden DC${dcNumber}`;
 
 type Db = Prisma.TransactionClient;
-type OrdenTraslado = { id: string; otNumber: number; clienteId: string; status: DispatchOrderStatus };
+type OrdenTraslado = { id: string; otNumber: number; clienteId: string; status: DispatchOrderStatus; proceso: ConditioningProceso };
 
 @Injectable()
 export class TransferOrderService {
@@ -72,6 +72,7 @@ export class TransferOrderService {
           registrationDate: new Date(dto.registrationDate),
           processDate: new Date(dto.processDate),
           clienteId: dto.clienteId,
+          proceso: dto.proceso ?? ConditioningProceso.porcionado,
           status: dto.status ?? DispatchOrderStatus.activo,
           createdById: ctx.userId,
         },
@@ -85,6 +86,7 @@ export class TransferOrderService {
     const numero = q ? Number(q.toUpperCase().replace(/^OT/, '')) : NaN;
     const base: Prisma.TransferOrderWhereInput = {
       plantId: ctx.plantId,
+      ...(query.proceso ? { proceso: query.proceso } : {}),
       ...(query.desde || query.hasta
         ? {
             processDate: {
@@ -268,7 +270,7 @@ export class TransferOrderService {
   private async orden(ctx: AuthContext, id: string): Promise<OrdenTraslado> {
     const ot = await this.prisma.transferOrder.findFirst({
       where: { id, plantId: ctx.plantId, deletedAt: null },
-      select: { id: true, otNumber: true, clienteId: true, status: true },
+      select: { id: true, otNumber: true, clienteId: true, status: true, proceso: true },
     });
     if (!ot) throw new NotFoundException('Orden de traslado no encontrada.');
     return ot;
@@ -295,6 +297,7 @@ export class TransferOrderService {
           productId: true,
           unds: true,
           netoKg: true,
+          taraKg: true,
           traslado: trasladoSelect,
           despacho: despachoSelect,
           etiquetas: {
@@ -336,6 +339,7 @@ export class TransferOrderService {
         canastillaNumero: c.numero,
         unds: c.unds ?? 0,
         netoEtiquetaKg: Number(c.netoKg ?? 0),
+        taraEtiquetaKg: Number(c.taraKg ?? 0),
       };
     }
 
@@ -345,6 +349,7 @@ export class TransferOrderService {
         id: true,
         pieza: true,
         netoKg: true,
+        taraKg: true,
         productId: true,
         traslado: trasladoSelect,
         despacho: despachoSelect,
@@ -379,6 +384,7 @@ export class TransferOrderService {
       canastillaNumero: e.canastilla?.numero ?? null,
       unds: 1,
       netoEtiquetaKg: Number(e.netoKg),
+      taraEtiquetaKg: Number(e.taraKg),
     };
   }
 
@@ -396,6 +402,7 @@ export class TransferOrderService {
         productId: true,
         unds: true,
         netoKg: true,
+        taraKg: true,
         traslado: trasladoSelect,
         despacho: despachoSelect,
         etiquetas: { where: { deletedAt: null, traslado: { isNot: null } }, select: { pieza: true, traslado: trasladoSelect }, take: 1 },
@@ -425,6 +432,7 @@ export class TransferOrderService {
       canastillaNumero: c.numero,
       unds: c.unds ?? 0,
       netoEtiquetaKg: Number(c.netoKg ?? 0),
+      taraEtiquetaKg: Number(c.taraKg ?? 0),
     };
   }
 
@@ -436,6 +444,7 @@ export class TransferOrderService {
         id: true,
         pieza: true,
         netoKg: true,
+        taraKg: true,
         productId: true,
         traslado: trasladoSelect,
         despacho: despachoSelect,
@@ -462,6 +471,7 @@ export class TransferOrderService {
       canastillaNumero: e.canastilla?.numero ?? null,
       unds: 1,
       netoEtiquetaKg: Number(e.netoKg),
+      taraEtiquetaKg: Number(e.taraKg),
     };
   }
 
@@ -479,11 +489,12 @@ export class TransferOrderService {
   }
 
   /**
-   * Pistolea el producto a la orden (queda en proceso hasta acondicionarse). Sin peso usa el neto
-   * de la etiqueta. Se registra aunque no esté en el picking (sin clave del supervisor).
+   * Traslado Inyectado: pistolea el producto a la orden (queda en proceso hasta acondicionarse)
+   * con el neto de su etiqueta, sin báscula. Se registra aunque no esté en el picking.
+   * Traslado Porcionado no usa este camino: se registra por arrume (ArrumeService.agregar).
    */
   async registrar(ctx: AuthContext, otId: string, dto: RegistrarTrasladoDto) {
-    const [item] = await this.registrarVarios(ctx, otId, [dto]);
+    const [item] = await this.registrarVarios(ctx, otId, [{ codigo: dto.codigo, pin: dto.pin }]);
     return item;
   }
 
@@ -498,6 +509,13 @@ export class TransferOrderService {
     if (ot.status !== DispatchOrderStatus.activo) {
       throw new BadRequestException('La orden de traslado no est\u00e1 activa.');
     }
+    const porArrume = !!opciones.arrumeId;
+    if (porArrume && ot.proceso !== ConditioningProceso.porcionado) {
+      throw new BadRequestException(`La orden ${formatOT(ot.otNumber)} es de Traslado Inyectado: se pistolean las etiquetas sin pesar el arrume.`);
+    }
+    if (!porArrume && ot.proceso !== ConditioningProceso.inyectado) {
+      throw new BadRequestException(`La orden ${formatOT(ot.otNumber)} es de Traslado Porcionado: sube el arrume a la báscula y pistolea sus canastillas.`);
+    }
 
     let actual = '';
     try {
@@ -505,18 +523,20 @@ export class TransferOrderService {
         async (tx) => {
           // Una pieza y su canastilla no pueden trasladarse a la vez desde dos estaciones.
           await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`traslado:${ctx.plantId}`}))`;
-          if (opciones.arrumeId) {
+          if (porArrume) {
+            // Bloquea la OT (como los arrumes y Administrativo) y revisa que siga siendo porcionado.
             await bloquearOrdenTraslado(tx, ctx, ot.id);
-            const arrume = await tx.arrume.findFirst({
+            const vigente = await tx.arrume.findFirst({
               where: {
                 id: opciones.arrumeId,
                 transferOrderId: ot.id,
                 createdById: ctx.userId,
                 terminadoAt: null,
+                transferOrder: { proceso: ConditioningProceso.porcionado },
               },
               select: { id: true },
             });
-            if (!arrume) throw new BadRequestException('El arrume ya no está abierto o pertenece a otro operario.');
+            if (!vigente) throw new BadRequestException('El arrume ya no est\u00e1 abierto o pertenece a otro operario.');
           }
           const creados = [];
           for (const l of lineas) {
@@ -525,8 +545,11 @@ export class TransferOrderService {
             if (opciones.validarPicking) {
               await validarEnPicking(tx, this.prisma, ctx.plantId, { transferOrderId: ot.id }, info.codigo, l.pin);
             }
-            const pesoKg = l.pesoKg ?? info.netoEtiquetaKg;
-            const taraKg = l.pesoKg == null ? 0 : (l.taraKg ?? 0);
+            // Inyectado: siempre el neto de la etiqueta. Porcionado: neto de la etiqueta + su tara (la
+            // diferencia con el bruto del arrume queda como merma del arrume, igual que Despacho Posta).
+            const pesado = porArrume && l.pesoKg != null;
+            const pesoKg = pesado ? l.pesoKg! : info.netoEtiquetaKg;
+            const taraKg = pesado ? (l.taraKg ?? 0) : 0;
             const netoKg = Number((pesoKg - taraKg).toFixed(2));
             if (netoKg <= 0) throw new BadRequestException(`El peso neto de ${l.codigo} debe ser mayor que cero.`);
             creados.push(
@@ -577,7 +600,7 @@ export class TransferOrderService {
   async quitar(ctx: AuthContext, itemId: string) {
     const item = await this.prisma.transferOrderItem.findFirst({
       where: { id: itemId, transferOrder: { plantId: ctx.plantId, deletedAt: null } },
-      select: { id: true, arrumeId: true, transferOrderId: true, transferOrder: { select: { status: true } } },
+      select: { id: true, arrumeId: true, transferOrderId: true, transferOrder: { select: { status: true, proceso: true } } },
     });
     if (!item) throw new NotFoundException('Registro no encontrado.');
     if (item.transferOrder.status !== DispatchOrderStatus.activo) {
@@ -594,7 +617,10 @@ export class TransferOrderService {
     }
     await this.prisma.$transaction(async (tx) => {
       await bloquearOrdenTraslado(tx, ctx, item.transferOrderId);
-      await reabrirArrumeAlQuitar(tx, item.arrumeId, { transferOrderId: item.transferOrderId }, ctx);
+      // Traslado Porcionado: el arrume pesado (del operario) se reabre para volver a pesarlo. Inyectado no usa arrumes.
+      if (item.transferOrder.proceso === ConditioningProceso.porcionado) {
+        await reabrirArrumeAlQuitar(tx, item.arrumeId, { transferOrderId: item.transferOrderId }, ctx);
+      }
       await tx.transferOrderItem.delete({ where: { id: item.id } });
     });
     return { ok: true };
@@ -633,6 +659,7 @@ const itemSelect = {
   netoEtiquetaKg: true,
   createdAt: true,
   product: { select: { codigo: true, nombre: true } },
+  arrume: { select: { terminadoAt: true } },
 } as const;
 
 const itemDto = (i: Prisma.TransferOrderItemGetPayload<{ select: typeof itemSelect }>) => ({
@@ -649,4 +676,6 @@ const itemDto = (i: Prisma.TransferOrderItemGetPayload<{ select: typeof itemSele
   netoKg: Number(i.netoKg),
   netoEtiquetaKg: Number(i.netoEtiquetaKg),
   createdAt: i.createdAt.toISOString(),
+  // Traslado Porcionado: en un arrume que sigue en la báscula (Registro) o ya confirmado (Reporte).
+  pendienteArrume: !!i.arrume && !i.arrume.terminadoAt,
 });

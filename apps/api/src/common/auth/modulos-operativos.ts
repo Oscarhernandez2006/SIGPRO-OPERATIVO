@@ -13,6 +13,7 @@ export const MODULOS_OPERATIVOS = [
   '/rotulado-acondicionamiento',
   '/canal-fria',
   '/traslado',
+  '/traslado-inyectado',
   '/despacho-caliente',
   '/despacho-frio',
   '/despacho-posta',

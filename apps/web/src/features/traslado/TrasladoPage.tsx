@@ -38,6 +38,7 @@ import {
   useItemsTraslado,
   useOrdenesTrasladoActivas,
   useQuitarTraslado,
+  useRegistrarTraslado,
   type ItemTraslado,
   type OrdenTraslado,
 } from '../registrar/orden-traslado-api';
@@ -379,8 +380,14 @@ export function ListaOrdenes<O extends OrdenRegistro>({
   );
 }
 
-export function TrasladoPage() {
-  return <RegistroProductosPage config={CONFIG_TRASLADO} />;
+/** Traslado Porcionado: el arrume se pesa en la báscula igual que en Despacho Posta. */
+export function TrasladoPorcionadoPage() {
+  return <RegistroProductosPage key="porcionado" config={CONFIG_TRASLADO_PORCIONADO} />;
+}
+
+/** Traslado Inyectado: solo se pistolean las etiquetas (con su peso), se cierra la orden y listo. */
+export function TrasladoInyectadoPage() {
+  return <RegistroProductosPage key="inyectado" config={CONFIG_TRASLADO_INYECTADO} />;
 }
 
 export interface OrdenRegistro {
@@ -413,38 +420,50 @@ export interface ConfigRegistroProductos<O extends OrdenRegistro> {
   useCerrar?: () => Mutacion<{ id: string; pin?: string }>;
   /** Orden de despacho a cliente: al cerrar se elige el punto de envío y la guía de transporte. */
   cierreDespacho?: boolean;
-  /** Pesa el arrume completo en báscula y luego pistolea cada etiqueta. */
+  /** Pistolea etiquetas y captura el peso individual del producto en báscula. */
   pesajeIndividualPorEtiqueta?: boolean;
-  /** Despacho Posta permite abrir un arrume sin báscula; Traslado siempre exige peso bruto. */
+  /** Despacho Posta permite abrir un arrume sin báscula; Traslado Porcionado siempre exige peso bruto. */
   permitirArrumeSinPesar?: boolean;
   /** La orden se alista con picking en la terminal y se despacha por arrumes pesados en la báscula. */
   pickingTipo: TipoPicking;
   /** Módulo de permisos cuyas acciones (eliminar, cerrar) habilitan los botones; sin él se permite todo. */
   modulo?: string;
-  /** Traslado: cada etiqueta se pesa en la báscula al pistolearla (sale de inventario con ese peso, no con el de la etiqueta). */
-  pesarAlTrasladar?: boolean;
-  /** Traslado: se pistolea la etiqueta directo a la orden (queda en proceso hasta acondicionarse). */
+  /** Traslado Inyectado: se pistolea la etiqueta directo a la orden con su peso (queda en proceso hasta acondicionarse). */
   useRegistrar?: (ordenId: string) => {
-    mutateAsync: (v: { codigo: string; pesoKg?: number; taraKg?: number }) => Promise<ItemTraslado>;
+    mutateAsync: (v: { codigo: string }) => Promise<ItemTraslado>;
     isPending: boolean;
   };
 }
 
-const CONFIG_TRASLADO: ConfigRegistroProductos<OrdenTraslado> = {
+const CONFIG_TRASLADO_PORCIONADO: ConfigRegistroProductos<OrdenTraslado> = {
   icono: Truck,
-  tabOrdenes: 'Órdenes de traslado',
-  tipoTexto: TIPO_ORDEN_TRASLADO,
+  tabOrdenes: 'Órdenes de traslado porcionado',
+  tipoTexto: TIPO_ORDEN_TRASLADO.porcionado,
   numero: (o) => formatOT(o.otNumber),
-  sinOrdenes: 'No hay órdenes de traslado activas. Créalas en Administrativo → Orden de Traslado.',
-  tituloCierre: 'Cerrar orden de traslado',
-  useOrdenes: useOrdenesTrasladoActivas,
+  sinOrdenes: 'No hay órdenes de traslado porcionado activas. Créalas en Administrativo → Registrar O.P. (acondicionamiento porcionado).',
+  tituloCierre: 'Cerrar orden de traslado porcionado',
+  useOrdenes: () => useOrdenesTrasladoActivas('porcionado'),
   useItems: useItemsTraslado,
   useQuitar: useQuitarTraslado,
   useCerrar: useCerrarTraslado,
   pickingTipo: 'traslado',
-  indicadoresDespacho: true,
+  // Igual que Despacho Posta: arrume en la báscula, cada canastilla descuenta su neto y su tara del bruto.
   pesajeIndividualPorEtiqueta: true,
-  permitirArrumeSinPesar: true,
+};
+
+const CONFIG_TRASLADO_INYECTADO: ConfigRegistroProductos<OrdenTraslado> = {
+  icono: Truck,
+  tabOrdenes: 'Órdenes de traslado inyectado',
+  tipoTexto: TIPO_ORDEN_TRASLADO.inyectado,
+  numero: (o) => formatOT(o.otNumber),
+  sinOrdenes: 'No hay órdenes de traslado inyectado activas. Créalas en Administrativo → Registrar O.P. (acondicionamiento inyectado).',
+  tituloCierre: 'Cerrar orden de traslado inyectado',
+  useOrdenes: () => useOrdenesTrasladoActivas('inyectado'),
+  useItems: useItemsTraslado,
+  useQuitar: useQuitarTraslado,
+  useCerrar: useCerrarTraslado,
+  pickingTipo: 'traslado',
+  useRegistrar: useRegistrarTraslado,
 };
 
 const SIN_REGISTRO = {
@@ -477,9 +496,12 @@ export function RegistroProductosPage<O extends OrdenRegistro>({
   const { user } = useAuth();
   const [vista, setVista] = useState<'ordenes' | 'orden'>('ordenes');
   const [orden, setOrden] = useState<O | null>(null);
-  // Despacho Posta: arrume en la báscula (tara base + tara de cada etiqueta, salvo cero 0→) y se pistolean sus canastillas.
+  // Despacho Posta y Traslado Porcionado: arrume en la báscula (tara base + tara de cada etiqueta, salvo cero 0→) y se pistolean sus canastillas.
   const modoPesajeIndividual = Boolean(config.pesajeIndividualPorEtiqueta);
-  const pesarAlTrasladar = Boolean(config.pesarAlTrasladar);
+  // Solo Despacho Posta abre arrumes sin pesar (PC sin báscula); Traslado Porcionado siempre pesa.
+  const permiteSinPesar = Boolean(config.permitirArrumeSinPesar);
+  // Solo Despacho Posta valida el lote escrito.
+  const esPosta = tipo === 'posta';
   const [tabPosta, setTabPosta] = useState<'registro' | 'reporte' | 'arrumes' | 'totales'>('registro');
   const [loteEscrito, setLoteEscrito] = useState('');
   // Posta: con el modo eliminar activo, cada código pistoleado sale de la orden.
@@ -519,19 +541,13 @@ export function RegistroProductosPage<O extends OrdenRegistro>({
   const [arrumeDesplegado, setArrumeDesplegado] = useState<string | null>(null);
 
   const [codigo, setCodigo] = useState('');
-  const { peso, setPeso, leyendo, error: errorBascula, leerBascula } = useBascula('0.00', {
-    esperarEstable: pesarAlTrasladar || (modoPesajeIndividual && tipo === 'traslado'),
-  });
-  const [sinBascula, setSinBascula] = useState(
-    () => Boolean(config.permitirArrumeSinPesar) && !isDesktop(),
-  );
+  const { peso, setPeso, leyendo, error: errorBascula, leerBascula } = useBascula('0.00');
+  // Posta: PC sin báscula (o que no respondió): los arrumes se abren sin pesar al pistolear.
+  const [sinBascula, setSinBascula] = useState(() => permiteSinPesar && !isDesktop());
   // Posta: cero activo (0→) = no se descuenta la tara de cada etiqueta pistoleada.
   const [cero, setCero] = useState(false);
   // Posta: tara base del arrume (canastilla base), se descuenta una sola vez.
   const [estiba, setEstiba] = useState('0');
-  // Traslado con pesaje: tara que se descuenta a cada lectura (canastilla/caja) y último registro pesado.
-  const [taraTraslado, setTaraTraslado] = useState('0');
-  const [ultimoPesado, setUltimoPesado] = useState<ItemTraslado | null>(null);
   const [alerta, setAlerta] = useState<{ id: number; texto: string; ok?: boolean; aviso?: boolean } | null>(null);
   const [alertaDiferencia, setAlertaDiferencia] = useState<string | null>(null);
   const [confirmarQuitar, setConfirmarQuitar] = useState<PorQuitar | null>(null);
@@ -547,7 +563,7 @@ export function RegistroProductosPage<O extends OrdenRegistro>({
   const [fueraPicking, setFueraPicking] = useState<{ codigo: string; mensaje: string } | null>(null);
   const picking = usePicking(tipo, orden?.tienda ? null : orden?.id ?? null);
   const registrandoCodigo =
-    agregar.isPending || registrar.isPending || ((modoPesajeIndividual || pesarAlTrasladar) && (iniciar.isPending || leyendo));
+    agregar.isPending || registrar.isPending || (modoPesajeIndividual && (iniciar.isPending || leyendo));
   // Posta con varias pre-órdenes (tiendas): la canastilla autorizada va a la remisión de una tienda.
   const tiendasFuera = tipo === 'posta' ? (picking.data?.preordenes ?? []) : [];
   const elegirTienda = tiendasFuera.length >= 2;
@@ -564,17 +580,10 @@ export function RegistroProductosPage<O extends OrdenRegistro>({
   );
 
   const lista = items.data ?? [];
-  const listaArrumes = arrumesQ.data ?? [];
-  // Registro muestra el arrume abierto del operario; Reporte, los arrumes que ya confirmó.
+  // Posta: Registro = canastillas del arrume abierto; Reporte = las de arrumes ya confirmados (✓).
   const idsArrume = useMemo(() => new Set((arrume?.items ?? []).map((i) => i.id)), [arrume]);
   const listaRegistro = modoPesajeIndividual ? lista.filter((i) => idsArrume.has(i.id)) : lista;
-  const idsArrumesEnCurso = useMemo(
-    () => new Set(listaArrumes.filter((a) => !a.terminadoAt).flatMap((a) => a.items.map((i) => i.id))),
-    [listaArrumes],
-  );
-  const listaReporte = modoPesajeIndividual
-    ? lista.filter((i) => (tipo === 'posta' ? i.pendienteArrume === false : !idsArrumesEnCurso.has(i.id)))
-    : lista.filter((i) => !idsArrume.has(i.id));
+  const listaReporte = modoPesajeIndividual ? lista.filter((i) => i.pendienteArrume === false) : lista.filter((i) => !idsArrume.has(i.id));
   const listaTab = !modoPesajeIndividual
     ? lista
     : tabPosta === 'registro'
@@ -582,6 +591,7 @@ export function RegistroProductosPage<O extends OrdenRegistro>({
       : tabPosta === 'reporte' || tabPosta === 'totales'
         ? listaReporte
         : lista;
+  const listaArrumes = arrumesQ.data ?? [];
   const estibaKg = Number(estiba) || 0;
   const totales = useMemo(
     () => ({
@@ -628,13 +638,12 @@ export function RegistroProductosPage<O extends OrdenRegistro>({
     setCero(false);
     setPeso('0.00');
     setEstiba('0');
-    setUltimoPesado(null);
     setVista('orden');
   }
 
   /**
-   * Despacho Posta: el bruto confirmado abre el arrume y cada canastilla pistoleada descuenta
-   * su neto (y su tara). Traslado mete la canastilla al arrume ya pesado.
+   * Despacho Posta y Traslado Porcionado: el bruto confirmado abre el arrume y cada canastilla
+   * pistoleada descuenta su neto (y su tara). Traslado Inyectado registra la etiqueta con su peso.
    */
   async function pistolear(valor: string, pin?: string, pickingId?: string) {
     if (modoPesajeIndividual) {
@@ -649,28 +658,19 @@ export function RegistroProductosPage<O extends OrdenRegistro>({
       }
       let a = arrumeActual.current;
       if (!a) {
-        const permitirSinPesar = Boolean(config.permitirArrumeSinPesar);
-        const v = sinBascula && permitirSinPesar ? null : await leerBascula();
+        const v = sinBascula ? null : await leerBascula();
         if (v != null && v > 0) {
           setConfirmarBruto(v);
           return rechazar('Confirma el peso bruto del arrume y vuelve a pistolear la etiqueta.');
         }
-        if ((v == null || v <= 0) && tipo === 'traslado' && Number(peso) > 0) {
-          setConfirmarBruto(Number(peso));
-          return rechazar('Confirma el peso bruto del arrume y vuelve a pistolear la etiqueta.');
-        }
-        if (!permitirSinPesar && (v == null || v <= 0)) {
-          const manual = Number(peso);
-          if (manual > 0) {
-            setConfirmarBruto(manual);
-            return rechazar('Confirma el peso bruto del arrume y vuelve a pistolear la etiqueta.');
-          }
+        if (!permiteSinPesar) {
           return rechazar(
             v == null
-              ? 'La báscula no respondió. Digita el peso bruto del arrume y vuelve a pistolear.'
-              : 'El peso bruto del arrume debe ser mayor que cero.',
+              ? 'La báscula no respondió: el arrume se tiene que pesar. Revisa la báscula y vuelve a pistolear.'
+              : 'Sube el arrume a la báscula, lee el peso y vuelve a pistolear la etiqueta.',
           );
         }
+        // Sin báscula: arrume sin pesar, los productos salen con el neto de su etiqueta.
         if (v == null) setSinBascula(true);
         try {
           a = await iniciar.mutateAsync({ pesoBrutoKg: 0, taraCanastillaKg: 0, taraEstibaKg: 0 });
@@ -709,34 +709,9 @@ export function RegistroProductosPage<O extends OrdenRegistro>({
     }
 
     try {
-      let pesaje: { pesoKg: number; taraKg: number } | undefined;
-      if (pesarAlTrasladar) {
-        // Todo lo que entra a la OT se pesa: se lee la báscula en el momento del pistoleo. Si la
-        // báscula no responde, vale el peso digitado en la casilla (p. ej. báscula sin conexión).
-        const leido = await leerBascula();
-        const bruto = leido ?? Number(peso);
-        const tara = Number(taraTraslado) || 0;
-        const rechazar = (texto: string) => {
-          setCodigo('');
-          avisar(texto);
-          enfocarCodigo();
-          return null;
-        };
-        if (!Number.isFinite(bruto) || bruto <= 0) {
-          return rechazar(leido == null ? 'La báscula no respondió: pon el producto en la báscula y vuelve a pistolear, o digita el peso.' : 'Pon el producto en la báscula antes de pistolear la etiqueta.');
-        }
-        if (bruto - tara <= 0) return rechazar(`El peso (${kg(bruto)} kg) debe ser mayor que la tara (${kg(tara)} kg).`);
-        pesaje = { pesoKg: bruto, taraKg: tara };
-      }
-      const r = await registrar.mutateAsync({ codigo: valor, ...pesaje });
+      const r = await registrar.mutateAsync({ codigo: valor });
       setCodigo('');
-      if (pesaje) {
-        setUltimoPesado(r);
-        const dif = r.netoKg - r.netoEtiquetaKg;
-        avisar(`${r.productoNombre} · etiqueta ${kg(r.netoEtiquetaKg)} kg · báscula ${kg(r.netoKg)} kg (${dif >= 0 ? '+' : ''}${kg(dif)}).`, true);
-      } else {
-        avisar(`${r.productoNombre} · ${kg(r.netoEtiquetaKg)} kg en la orden.`, true);
-      }
+      avisar(`${r.productoNombre} · ${kg(r.netoEtiquetaKg)} kg en la orden.`, true);
       enfocarCodigo();
       return null;
     } catch (err) {
@@ -795,19 +770,11 @@ export function RegistroProductosPage<O extends OrdenRegistro>({
     if (modoPesajeIndividual) {
       return terminar.mutate(arrume.id, {
         onSuccess: (a) => {
-          avisar(
-            tipo === 'posta'
-              ? `Arrume N.º ${a.numero} confirmado: ${a.canastillas} canastilla(s) · merma ${kg(a.diferenciaKg)} kg.`
-              : `Arrume N.º ${a.numero} terminado: ${a.canastillas} etiqueta(s) · neto ${kg(a.netoKg)} kg.`,
-            true,
-          );
+          avisar(`Arrume N.º ${a.numero} confirmado: ${a.canastillas} canastilla(s) · merma ${kg(a.diferenciaKg)} kg.`, true);
           setPeso('0.00');
           enfocarCodigo();
         },
-        onError: (err) =>
-          isAxiosError(err) && err.response?.data?.error === 'DIFERENCIA_ARRUME'
-            ? setAlertaDiferencia(mensajeApi(err, 'Hay una diferencia superior a 1.0 kilos.'))
-            : avisar(mensajeApi(err, 'No se pudo confirmar el arrume.')),
+        onError: (err) => avisar(mensajeApi(err, 'No se pudo confirmar el arrume.')),
       });
     }
     if (excede(arrume)) {
@@ -872,7 +839,7 @@ export function RegistroProductosPage<O extends OrdenRegistro>({
               canastillas: todos.reduce((s, a) => s + a.canastillas, 0),
               unds: todos.reduce((s, a) => s + a.items.reduce((u, i) => u + i.unds, 0), 0),
               tara: todos.reduce((s, a) => s + a.taraTotalKg, 0),
-              neto: todos.reduce((s, a) => s + (tipo === 'posta' ? a.netoEtiquetasKg : a.netoKg), 0),
+              neto: todos.reduce((s, a) => s + a.netoEtiquetasKg, 0),
               bruto: todos.reduce((s, a) => s + a.pesoBrutoKg, 0),
               merma: todos.reduce((s, a) => s + a.diferenciaKg, 0),
             }
@@ -881,7 +848,7 @@ export function RegistroProductosPage<O extends OrdenRegistro>({
               canastillas: arrume?.canastillas ?? 0,
               unds: (arrume?.items ?? []).reduce((s, i) => s + i.unds, 0),
               tara: arrume?.taraTotalKg ?? 0,
-              neto: tipo === 'posta' ? arrume?.netoEtiquetasKg ?? 0 : arrume?.netoKg ?? 0,
+              neto: arrume?.netoEtiquetasKg ?? 0,
               bruto: arrume?.pesoBrutoKg ?? 0,
               merma: arrume?.diferenciaKg ?? 0,
             }
@@ -889,7 +856,7 @@ export function RegistroProductosPage<O extends OrdenRegistro>({
               canastillas: c?.canastillas ?? 0,
               unds: c?.unds ?? 0,
               tara: c?.taraTotalKg ?? 0,
-              neto: tipo === 'posta' ? c?.netoEtiquetasKg ?? 0 : c?.netoKg ?? 0,
+              neto: c?.netoEtiquetasKg ?? 0,
               bruto: c?.pesoBrutoKg ?? 0,
               merma: c?.diferenciaKg ?? mermaOrdenKg,
             };
@@ -899,7 +866,7 @@ export function RegistroProductosPage<O extends OrdenRegistro>({
           { label: 'Tara (kg)', valor: kg(v.tara) },
           { label: 'Neto (kg)', valor: kg(v.neto), color: 'text-emerald-700' },
           { label: 'Bruto (kg)', valor: kg(v.bruto), color: 'text-red-600' },
-          { label: tipo === 'posta' ? 'Merma (kg)' : 'Diferencia (kg)', valor: kg(v.merma), color: 'text-blue-700' },
+          { label: 'Merma (kg)', valor: kg(v.merma), color: 'text-blue-700' },
         ];
       })()
     : config.indicadoresDespacho
@@ -910,14 +877,6 @@ export function RegistroProductosPage<O extends OrdenRegistro>({
         { label: 'Neto (kg)', valor: kg(totales.kg), color: 'text-emerald-700' },
         { label: 'Bruto (kg)', valor: kg(totales.bruto), color: 'text-red-600' },
         { label: 'Diferencia (kg)', valor: kg(totales.diff), color: 'text-blue-700' },
-      ]
-    : pesarAlTrasladar
-    ? [
-        { label: 'Etiquetas', valor: String(totales.empaques) },
-        { label: 'Unds', valor: String(totales.unds) },
-        { label: 'Etiqueta (kg)', valor: kg(totales.etiquetaKg) },
-        { label: 'Báscula (kg)', valor: kg(totales.kg), color: 'text-emerald-700' },
-        { label: 'Diferencia (kg)', valor: kg(totales.diff), color: Math.abs(totales.diff) > 0.5 * Math.max(totales.empaques, 1) ? 'text-red-600' : 'text-blue-700' },
       ]
     : [
         { label: 'Etiquetas', valor: String(totales.empaques) },
@@ -930,16 +889,9 @@ export function RegistroProductosPage<O extends OrdenRegistro>({
 
   /** Posta: la tara (canastilla base) se descuenta una vez por arrume; si ya está abierto, se actualiza. */
   function actualizarTara() {
-    if (!arrume) return;
-    const taraActual = tipo === 'traslado' ? arrume.taraCanastillaKg : arrume.taraEstibaKg;
-    if (estibaKg === taraActual) return;
+    if (!arrume || estibaKg === arrume.taraEstibaKg) return;
     repesar.mutate(
-      {
-        id: arrume.id,
-        pesoBrutoKg: arrume.pesoBrutoKg,
-        taraCanastillaKg: tipo === 'traslado' ? estibaKg : arrume.taraCanastillaKg,
-        taraEstibaKg: tipo === 'traslado' ? arrume.taraEstibaKg : estibaKg,
-      },
+      { id: arrume.id, pesoBrutoKg: arrume.pesoBrutoKg, taraCanastillaKg: arrume.taraCanastillaKg, taraEstibaKg: estibaKg },
       { onError: (err) => avisar(mensajeApi(err, 'No se pudo actualizar la tara del arrume.')) },
     );
   }
@@ -955,7 +907,7 @@ export function RegistroProductosPage<O extends OrdenRegistro>({
     reabrirArrume.mutate(a.id, {
       onSuccess: (r) => {
         if (identidadActual.current === identidadArrume) arrumeActual.current = r;
-        setEstiba(String(tipo === 'traslado' ? r.taraCanastillaKg : r.taraEstibaKg));
+        setEstiba(String(r.taraEstibaKg));
         setPeso(r.pesoBrutoKg.toFixed(2));
         setModoEliminar(false);
         setTabPosta('registro');
@@ -966,45 +918,31 @@ export function RegistroProductosPage<O extends OrdenRegistro>({
     });
   }
 
-  /** Lee el peso bruto del arrume o vuelve a pesarlo si ya está abierto. */
-  async function leerBasculaArrume() {
+  /** Posta: lee la báscula; con un arrume abierto, es su nuevo peso bruto. */
+  async function leerBasculaPosta() {
     const v = await leerBascula();
     if (v == null && !arrume) {
-      if (tipo === 'traslado' && Number(peso) > 0) {
-        setConfirmarBruto(Number(peso));
-      } else if (config.permitirArrumeSinPesar) {
-        setSinBascula(true);
-        setConfirmarBruto(0);
-      } else if (Number(peso) > 0) {
-        setSinBascula(false);
-        setConfirmarBruto(Number(peso));
-      } else {
-        avisar('La báscula no respondió. Digita el peso bruto del arrume y vuelve a leerlo.');
+      if (!permiteSinPesar) {
+        avisar('La báscula no respondió: el arrume de Traslado Porcionado se tiene que pesar.');
+        return enfocarCodigo();
       }
+      // No respondió la báscula: se ofrece abrir el arrume sin pesar.
+      setSinBascula(true);
+      setConfirmarBruto(0);
       return;
     }
     if (v != null) setSinBascula(false);
     if (v != null && !arrume) {
-      if (v <= 0 && tipo === 'traslado' && Number(peso) > 0) setConfirmarBruto(Number(peso));
-      else if (v <= 0 && !config.permitirArrumeSinPesar) {
-        if (Number(peso) > 0) setConfirmarBruto(Number(peso));
-        else avisar('El peso bruto del arrume debe ser mayor que cero.');
-      }
-      else if (v < 0) avisar('El peso de la báscula no puede ser negativo.');
+      if (v < 0) avisar('El peso de la báscula no puede ser negativo.');
+      else if (v === 0 && !permiteSinPesar) avisar('Sube el arrume a la báscula antes de leer el peso.');
       else setConfirmarBruto(v);
       return;
     }
     if (v != null && arrume) {
-      if (v <= 0 && !config.permitirArrumeSinPesar) avisar('El peso bruto del arrume debe ser mayor que cero.');
-      else if (v < 0) avisar('El peso de la báscula no puede ser negativo.');
+      if (v < 0) avisar('El peso de la báscula no puede ser negativo.');
       else
         repesar.mutate(
-          {
-            id: arrume.id,
-            pesoBrutoKg: v,
-            taraCanastillaKg: tipo === 'traslado' ? estibaKg : arrume.taraCanastillaKg,
-            taraEstibaKg: tipo === 'traslado' ? arrume.taraEstibaKg : estibaKg,
-          },
+          { id: arrume.id, pesoBrutoKg: v, taraCanastillaKg: arrume.taraCanastillaKg, taraEstibaKg: estibaKg },
           {
             onSuccess: (a) => avisar(`Arrume N.º ${a.numero} pesado de nuevo: ${kg(a.pesoBrutoKg)} kg.`, true),
             onError: (err) => avisar(mensajeApi(err, 'No se pudo guardar el peso del arrume.')),
@@ -1014,18 +952,13 @@ export function RegistroProductosPage<O extends OrdenRegistro>({
     enfocarCodigo();
   }
 
-  /** Confirma el bruto capturado y abre el arrume con su tara correspondiente. */
-  function abrirArrume() {
+  /** Posta: el peso de la báscula pasa a ser el bruto del arrume (con la tara base digitada). */
+  function abrirArrumePosta() {
     if (confirmarBruto == null) return;
     const sinPesar = confirmarBruto === 0;
-    if (sinPesar && !config.permitirArrumeSinPesar) return avisar('El peso bruto del arrume debe ser mayor que cero.');
     if (!sinPesar && confirmarBruto - estibaKg <= 0) return avisar('El peso bruto debe ser mayor que la tara.');
     iniciar.mutate(
-      {
-        pesoBrutoKg: confirmarBruto,
-        taraCanastillaKg: tipo === 'traslado' ? estibaKg : 0,
-        taraEstibaKg: tipo === 'traslado' || sinPesar ? 0 : estibaKg,
-      },
+      { pesoBrutoKg: confirmarBruto, taraCanastillaKg: 0, taraEstibaKg: sinPesar ? 0 : estibaKg },
       {
         onSuccess: (a) => {
           if (identidadActual.current === identidadArrume) arrumeActual.current = a;
@@ -1091,10 +1024,11 @@ export function RegistroProductosPage<O extends OrdenRegistro>({
       </div>
 
 
-      {/* Captura: lote/cero en Posta; tara, báscula y etiquetas en el arrume. */}
+      {/* Captura: Lote · Cero · Código de barras · Quitar · Tara (canastilla base) · Báscula · Leer báscula */}
       <div className="flex shrink-0 flex-wrap items-end gap-2 rounded-xl border border-border bg-card p-3 shadow-sm">
-        {modoPesajeIndividual && tipo === 'posta' && (
+        {modoPesajeIndividual && (
           <>
+        {esPosta && (
         <div className="w-40">
           <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Lote</span>
           <input
@@ -1107,6 +1041,7 @@ export function RegistroProductosPage<O extends OrdenRegistro>({
             className="mt-1 h-12 w-full rounded-lg border-2 border-input bg-background px-3 text-lg font-bold uppercase tabular-nums outline-none placeholder:font-normal focus:border-primary"
           />
         </div>
+        )}
         <div>
           <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Cero</span>
           <button
@@ -1175,70 +1110,10 @@ export function RegistroProductosPage<O extends OrdenRegistro>({
         >
           <Trash2 className="size-5" />
         </Button>
-        {pesarAlTrasladar && (
-          <>
-        <div className="w-24">
-          <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Tara (kg)</span>
-          <input
-            value={taraTraslado}
-            onChange={(e) => setTaraTraslado(soloDecimal(e.target.value))}
-            onFocus={(e) => e.currentTarget.select()}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') enfocarCodigo();
-            }}
-            inputMode="decimal"
-            title="Tara que se descuenta de cada lectura de la báscula (canastilla o caja)"
-            aria-label="Tara en kg"
-            className="mt-1 h-12 w-full rounded-lg border-2 border-input bg-background px-3 text-right text-lg font-bold tabular-nums outline-none focus:border-primary"
-          />
-        </div>
-        <div className="w-36">
-          <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Báscula (kg)</span>
-          <input
-            value={peso}
-            onChange={(e) => setPeso(soloDecimal(e.target.value))}
-            onFocus={(e) => e.currentTarget.select()}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') enfocarCodigo();
-            }}
-            inputMode="decimal"
-            title="Se lee de la báscula al pistolear cada etiqueta; si la báscula no responde, vale este valor"
-            aria-label="Peso de la báscula en kg"
-            className="mt-1 h-12 w-full rounded-lg border-2 border-input bg-background px-3 text-right text-2xl font-bold tabular-nums outline-none focus:border-primary"
-          />
-        </div>
-        <Button
-          variant="outline"
-          className="h-12 w-12 p-0"
-          onClick={() => void leerBascula().then(() => enfocarCodigo())}
-          disabled={leyendo}
-          title="Leer báscula"
-          aria-label="Leer báscula"
-        >
-          {leyendo ? <LoaderCircle className="size-5 animate-spin" /> : <Gauge className="size-5" />}
-        </Button>
-        <div className="min-w-56 rounded-lg border-2 border-dashed border-border px-3 py-1.5 text-sm tabular-nums" aria-live="polite">
-          <span className="block text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Último pesado</span>
-          {ultimoPesado ? (
-            <span className="font-semibold">
-              {ultimoPesado.productoNombre}: etiqueta {kg(ultimoPesado.netoEtiquetaKg)} · báscula{' '}
-              <span className="text-emerald-700">{kg(ultimoPesado.netoKg)}</span>{' '}
-              <span className={cn('text-xs', Math.abs(ultimoPesado.netoKg - ultimoPesado.netoEtiquetaKg) > 0.5 ? 'text-red-600' : 'text-muted-foreground')}>
-                ({ultimoPesado.netoKg - ultimoPesado.netoEtiquetaKg >= 0 ? '+' : ''}{kg(ultimoPesado.netoKg - ultimoPesado.netoEtiquetaKg)} kg)
-              </span>
-            </span>
-          ) : (
-            <span className="text-muted-foreground">Pon el producto en la báscula y pistolea su etiqueta.</span>
-          )}
-        </div>
-          </>
-        )}
         {modoPesajeIndividual && (
           <>
         <div className="w-24">
-          <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-            {tipo === 'traslado' ? 'Tara por pieza (kg)' : 'Tara (kg)'}
-          </span>
+          <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Tara (kg)</span>
           <input
             value={estiba}
             onChange={(e) => setEstiba(soloDecimal(e.target.value))}
@@ -1248,40 +1123,25 @@ export function RegistroProductosPage<O extends OrdenRegistro>({
               if (e.key === 'Enter') enfocarCodigo();
             }}
             inputMode="decimal"
-            title={
-              tipo === 'traslado'
-                ? 'Tara que se descuenta por cada etiqueta pistoleada del arrume'
-                : 'Tara de la canastilla base: se descuenta una sola vez por arrume'
-            }
-            aria-label={tipo === 'traslado' ? 'Tara por pieza en kg' : 'Tara de la canastilla base en kg'}
+            title="Tara de la canastilla base: se descuenta una sola vez por arrume"
+            aria-label="Tara de la canastilla base en kg"
             className="mt-1 h-12 w-full rounded-lg border-2 border-input bg-background px-3 text-right text-lg font-bold tabular-nums outline-none focus:border-primary"
           />
         </div>
         <div className="w-40">
-          <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-            {tipo === 'traslado' ? 'Bruto arrume (kg)' : 'Báscula (kg)'}
-          </span>
+          <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Báscula (kg)</span>
           <input
             value={arrume ? arrume.pesoBrutoKg.toFixed(2) : peso}
-            onChange={(e) => setPeso(soloDecimal(e.target.value))}
-            onFocus={(e) => e.currentTarget.select()}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') enfocarCodigo();
-            }}
-            readOnly={tipo === 'posta' || Boolean(arrume)}
-            tabIndex={tipo === 'traslado' && !arrume ? 0 : -1}
-            inputMode="decimal"
-            aria-label={tipo === 'traslado' ? 'Peso bruto del arrume en kg' : 'Peso de la báscula en kg'}
-            className={cn(
-              'mt-1 h-12 w-full rounded-lg border-2 border-input px-3 text-right text-2xl font-bold tabular-nums outline-none',
-              tipo === 'traslado' && !arrume ? 'bg-background focus:border-primary' : 'bg-muted/30',
-            )}
+            readOnly
+            tabIndex={-1}
+            aria-label="Peso de la báscula en kg"
+            className="mt-1 h-12 w-full rounded-lg border-2 border-input bg-muted/30 px-3 text-right text-2xl font-bold tabular-nums outline-none"
           />
         </div>
         <Button
           variant="outline"
           className="h-12 w-12 p-0"
-          onClick={leerBasculaArrume}
+          onClick={leerBasculaPosta}
           disabled={leyendo || repesar.isPending}
           title={arrume ? `Volver a pesar el arrume N.º ${arrume.numero}` : 'Leer báscula y confirmar el peso bruto del arrume'}
           aria-label="Leer báscula"
@@ -1387,7 +1247,7 @@ export function RegistroProductosPage<O extends OrdenRegistro>({
                         <th className="w-24 text-right">Tara (kg)</th>
                         <th className="w-28 text-right">Neto (kg)</th>
                         <th className="w-28 text-right">Etiquetas (kg)</th>
-                        <th className="w-28 text-right">{tipo === 'posta' ? 'Merma (kg)' : 'Diferencia (kg)'}</th>
+                        <th className="w-28 text-right">Merma (kg)</th>
                         <th className="w-20">Hora</th>
                         <th className="w-64 text-right">Acciones</th>
                       </tr>
@@ -1526,8 +1386,8 @@ export function RegistroProductosPage<O extends OrdenRegistro>({
             {tabPosta !== 'totales' ? (
               <TablaProductos
                 items={listaTab}
-                pesos={modoPesajeIndividual || pesarAlTrasladar}
-                lote={modoPesajeIndividual && tipo === 'posta'}
+                pesos={modoPesajeIndividual}
+                lote={esPosta}
                 enPicking={codigosPicking}
                 vacio={
                   !modoPesajeIndividual
@@ -1554,9 +1414,6 @@ export function RegistroProductosPage<O extends OrdenRegistro>({
                     <th className="w-24 text-right">Tara (kg)</th>
                     <th className="w-28 text-right">Bruto (kg)</th>
                     <th className="w-28 text-right">Neto (kg)</th>
-                    {(pesarAlTrasladar || (modoPesajeIndividual && tipo === 'traslado')) && (
-                      <th className="w-28 text-right">Etiqueta (kg)</th>
-                    )}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
@@ -1567,15 +1424,8 @@ export function RegistroProductosPage<O extends OrdenRegistro>({
                       <td className="text-center">{g.empaques}</td>
                       <td className="text-center">{g.unds}</td>
                       <td className="text-right text-muted-foreground">{kg(g.tara)}</td>
-                      <td className="text-right">
-                        {kg(modoPesajeIndividual && tipo === 'posta' ? g.etiqueta + g.tara : g.bruto)}
-                      </td>
-                      <td className="text-right font-bold text-emerald-700">
-                        {kg(modoPesajeIndividual && tipo === 'posta' ? g.etiqueta : g.kg)}
-                      </td>
-                      {(pesarAlTrasladar || (modoPesajeIndividual && tipo === 'traslado')) && (
-                        <td className="text-right text-muted-foreground">{kg(g.etiqueta)}</td>
-                      )}
+                      <td className="text-right">{kg(modoPesajeIndividual ? g.etiqueta + g.tara : g.bruto)}</td>
+                      <td className="text-right font-bold text-emerald-700">{kg(modoPesajeIndividual ? g.etiqueta : g.kg)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -1661,58 +1511,38 @@ export function RegistroProductosPage<O extends OrdenRegistro>({
         <Dialog open onClose={() => setConfirmarBruto(null)} title="Confirmar peso bruto" className="max-w-md">
           <div className="space-y-4">
             <div className="rounded-xl border-2 border-primary/40 bg-muted/30 px-4 py-3 text-right">
-              <p className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                {tipo === 'traslado' ? 'Peso bruto del arrume' : 'Peso bruto (báscula)'}
-              </p>
+              <p className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">Peso bruto (báscula)</p>
               <p className="text-5xl font-bold tabular-nums">
                 {kg(confirmarBruto)} <span className="text-2xl font-semibold text-muted-foreground">kg</span>
               </p>
             </div>
-            {tipo === 'posta' ? (
-              <div className="grid grid-cols-3 gap-2 text-sm">
+            <div className={cn('grid gap-2 text-sm', esPosta ? 'grid-cols-3' : 'grid-cols-2')}>
+              {esPosta && (
                 <div className="rounded-lg bg-muted px-3 py-2">
                   <p className="text-[11px] font-semibold uppercase text-muted-foreground">Lote</p>
                   <p className="truncate font-bold">{loteEscrito.trim() || '—'}</p>
                 </div>
-                <label className="block rounded-lg bg-muted px-3 py-2">
-                  <span className="text-[11px] font-semibold uppercase text-muted-foreground">Tara (kg)</span>
-                  <input
-                    value={estiba}
-                    onChange={(e) => setEstiba(soloDecimal(e.target.value))}
-                    onFocus={(e) => e.currentTarget.select()}
-                    inputMode="decimal"
-                    aria-label="Tara de la canastilla base en kg"
-                    className="w-full bg-transparent text-right font-bold tabular-nums outline-none"
-                  />
-                </label>
-                <div className="rounded-lg bg-muted px-3 py-2 text-right">
-                  <p className="text-left text-[11px] font-semibold uppercase text-muted-foreground">Cero</p>
-                  <p className="font-bold tabular-nums">{cero ? '0→ activo' : 'Inactivo'}</p>
-                </div>
-              </div>
-            ) : (
-              <label className="block rounded-lg bg-muted px-3 py-2 text-sm">
-                <span className="text-[11px] font-semibold uppercase text-muted-foreground">Tara por pieza (kg)</span>
+              )}
+              <label className="block rounded-lg bg-muted px-3 py-2">
+                <span className="text-[11px] font-semibold uppercase text-muted-foreground">Tara (kg)</span>
                 <input
                   value={estiba}
                   onChange={(e) => setEstiba(soloDecimal(e.target.value))}
                   onFocus={(e) => e.currentTarget.select()}
                   inputMode="decimal"
-                  aria-label="Tara por pieza en kg"
+                  aria-label="Tara de la canastilla base en kg"
                   className="w-full bg-transparent text-right font-bold tabular-nums outline-none"
                 />
               </label>
-            )}
+              <div className="rounded-lg bg-muted px-3 py-2 text-right">
+                <p className="text-left text-[11px] font-semibold uppercase text-muted-foreground">Cero</p>
+                <p className="font-bold tabular-nums">{cero ? '0→ activo' : 'Inactivo'}</p>
+              </div>
+            </div>
             {confirmarBruto === 0 ? (
               <p className="rounded-lg bg-amber-500/10 px-3 py-2 text-sm font-medium text-amber-700 dark:text-amber-400">
-                {tipo === 'traslado'
-                  ? 'Arrume sin pesar: se conservan los pesos netos de las etiquetas, sin ajuste por báscula.'
-                  : 'Arrume sin pesar: los productos que pistolees salen de inventario con el peso neto de su etiqueta, sin calcular merma. La remisión se genera igual.'}
-              </p>
-            ) : tipo === 'traslado' ? (
-              <p className="text-sm text-muted-foreground">
-                Se descuentan la tara por pieza y la tara total del arrume. Al terminar, el neto pesado se reparte entre
-                las etiquetas; la diferencia con el neto de etiquetas no puede superar 1 kg.
+                Arrume sin pesar: los productos que pistolees salen de inventario con el peso neto de su etiqueta, sin
+                calcular merma. La remisión se genera igual.
               </p>
             ) : (
               <p className="text-sm text-muted-foreground">
@@ -1725,7 +1555,7 @@ export function RegistroProductosPage<O extends OrdenRegistro>({
               <Button variant="outline" className="h-12 text-base" onClick={() => setConfirmarBruto(null)}>
                 Cancelar
               </Button>
-              <Button className="h-12 text-base" onClick={abrirArrume} disabled={iniciar.isPending} autoFocus>
+              <Button className="h-12 text-base" onClick={abrirArrumePosta} disabled={iniciar.isPending} autoFocus>
                 {iniciar.isPending ? <LoaderCircle className="size-5 animate-spin" /> : <Check className="size-5" />}
                 Confirmar peso bruto
               </Button>

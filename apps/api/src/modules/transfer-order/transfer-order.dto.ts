@@ -1,4 +1,4 @@
-import { DispatchOrderStatus } from '@prisma/client';
+import { ConditioningProceso, DispatchOrderStatus } from '@prisma/client';
 import { Type } from 'class-transformer';
 import {
   IsDateString,
@@ -40,7 +40,7 @@ export class RegistrarTrasladoDto {
   @Matches(/^\d{4,12}$/, { message: 'PIN no válido.' })
   pin?: string;
 
-  /** Sin peso, el producto se traslada con el neto de su etiqueta (Traslado solo pistolea). */
+  /** Traslado Inyectado no pesa: el producto se traslada con el neto de su etiqueta (se ignora). */
   @IsOptional()
   @Type(() => Number)
   @IsNumber({ maxDecimalPlaces: 2 })
@@ -66,6 +66,11 @@ export class CreateTransferOrderDto {
   @IsDateString()
   processDate!: string;
 
+  /** Tipo de acondicionamiento: define si la OT sale en Traslado Porcionado o Traslado Inyectado. */
+  @IsOptional()
+  @IsEnum(ConditioningProceso)
+  proceso?: ConditioningProceso;
+
   @IsOptional()
   @IsEnum(DispatchOrderStatus)
   status?: DispatchOrderStatus;
@@ -75,6 +80,11 @@ export class QueryTransferOrderDto {
   @IsOptional()
   @IsEnum(DispatchOrderStatus)
   status?: DispatchOrderStatus;
+
+  /** Módulo de la estación: Traslado Porcionado o Traslado Inyectado. */
+  @IsOptional()
+  @IsEnum(ConditioningProceso)
+  proceso?: ConditioningProceso;
 
   /** Gestor de órdenes: estado de negocio (anulada = borrada con motivo). */
   @IsOptional()

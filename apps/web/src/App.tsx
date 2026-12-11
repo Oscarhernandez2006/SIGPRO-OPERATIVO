@@ -27,7 +27,7 @@ import { CanalCalientePage } from './features/canal-caliente/CanalCalientePage';
 import { RotuladoDespostePage } from './features/rotulado/RotuladoDespostePage';
 import { RotuladoAcondicionamientoPage } from './features/rotulado/RotuladoAcondicionamientoPage';
 import { CanalFriaPage } from './features/canal-fria/CanalFriaPage';
-import { TrasladoPage } from './features/traslado/TrasladoPage';
+import { TrasladoInyectadoPage, TrasladoPorcionadoPage } from './features/traslado/TrasladoPage';
 import { DespachoLogisticaPage } from './features/logistica/DespachoLogisticaPage';
 
 // La app de escritorio empaquetada carga index.html desde file://, donde las
@@ -55,7 +55,8 @@ const router = createRouter([
       { path: 'rotulado-acondicionamiento', element: <RotuladoAcondicionamientoPage /> },
       // Logística
       { path: 'canal-fria', element: <CanalFriaPage /> },
-      { path: 'traslado', element: <TrasladoPage /> },
+      { path: 'traslado', element: <TrasladoPorcionadoPage /> },
+      { path: 'traslado-inyectado', element: <TrasladoInyectadoPage /> },
       { path: 'despacho-caliente', element: <DespachoLogisticaPage key="caliente" tipo="caliente" /> },
       { path: 'despacho-frio', element: <DespachoLogisticaPage key="frio" tipo="frio" /> },
       { path: 'despacho-posta', element: <DespachoLogisticaPage key="posta" tipo="posta" /> },

@@ -73,7 +73,9 @@ export const navGroups: NavGroup[] = [
     columnas: 4,
     items: [
       { to: '/canal-fria', label: 'Canal Fría', icon: CanalFriaIcon, imagen: canalFriaImg },
-      { to: '/traslado', label: 'Traslado Acondicionamiento', icon: Truck, imagen: trasladoImg },
+      // '/traslado' conserva la ruta (y los permisos ya asignados) para Traslado Porcionado.
+      { to: '/traslado', label: 'Traslado Porcionado', icon: Truck, imagen: trasladoImg },
+      { to: '/traslado-inyectado', label: 'Traslado Inyectado', icon: Truck, imagen: trasladoImg },
     ],
   },
   {
