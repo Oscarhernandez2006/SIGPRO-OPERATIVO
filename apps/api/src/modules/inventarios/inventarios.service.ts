@@ -291,7 +291,7 @@ export class InventariosService {
         conservacion: p.conservacion,
         fechaVencimiento: p.fechaVencimiento,
         product: p.product,
-        bodega: { id: p.receiptOrder.bodega?.id ?? null, nombre: p.receiptOrder.bodega?.nombre ?? '', cliente: { concepto: p.receiptOrder.cliente.concepto } },
+        bodega: p.bodega ?? { id: p.receiptOrder.bodega?.id ?? null, nombre: p.receiptOrder.bodega?.nombre ?? '', cliente: { concepto: p.receiptOrder.cliente.concepto } },
         transformado: false,
       })),
     ];
@@ -451,6 +451,8 @@ export class InventariosService {
         createdAt: true,
         product: { select: { codigo: true, nombre: true } },
         receiptOrder: reciboSelect,
+        // Bodega actual tras un TBB; nula = la del recibo.
+        bodega: { select: { id: true, nombre: true, cliente: { select: { concepto: true } } } },
         despacho: dcSelect,
         createdBy: { select: { fullName: true } },
       },
@@ -610,6 +612,7 @@ export class InventariosService {
       include: {
         product: { select: { codigo: true, nombre: true, categoria: true } },
         receiptOrder: { include: { cliente: { select: { nit: true, concepto: true } }, bodega: { select: { nombre: true } } } },
+        bodega: { select: { nombre: true, cliente: { select: { concepto: true } } } },
         despacho: {
           select: {
             netoKg: true,
@@ -636,7 +639,7 @@ export class InventariosService {
     const enRecibo = !o.deletedAt && o.status === DispatchOrderStatus.facturado && !!o.bodegaId;
     return {
       orden: this.ordenRecibo(o, nombre),
-      bodega: o.bodega ? { nombre: o.bodega.nombre, cliente: o.cliente.concepto } : null,
+      bodega: i.bodega ? { nombre: i.bodega.nombre, cliente: i.bodega.cliente.concepto } : o.bodega ? { nombre: o.bodega.nombre, cliente: o.cliente.concepto } : null,
       enInventario: enRecibo && !dcCerrada,
       item: {
         id: i.id,
@@ -924,7 +927,7 @@ export class InventariosService {
       }),
       this.prisma.postaReceiptItem.findMany({
         where: { plantId: ctx.plantId, receiptOrder: reciboEnInventario, ...despachoCerrado },
-        select: { receiptOrder: { select: { bodegaId: true } } },
+        select: { bodegaId: true, receiptOrder: { select: { bodegaId: true } } },
       }),
       // En una orden abierta (despacho o traslado): fuera del inventario, solo se ven con "Ver histórico".
       this.prisma.rotuladoEtiqueta.groupBy({
@@ -943,7 +946,7 @@ export class InventariosService {
           receiptOrder: reciboEnInventario,
           despacho: { canalDispatchOrder: { status: DispatchOrderStatus.activo } },
         },
-        select: { receiptOrder: { select: { bodegaId: true } } },
+        select: { bodegaId: true, receiptOrder: { select: { bodegaId: true } } },
       }),
     ]);
     // La canal guarda el nombre de la bodega; se cruza con su cliente.
@@ -988,7 +991,7 @@ export class InventariosService {
       } else acc.enOrden += 1;
     }
     for (const p of posta) {
-      const acc = reciboDe(p.receiptOrder.bodega?.id ?? null);
+      const acc = reciboDe((p.bodega ?? p.receiptOrder.bodega)?.id ?? null);
       if (!acc) continue;
       acc.productos += 1;
       acc.productosKg += Number(p.netoKg);
@@ -1014,14 +1017,14 @@ export class InventariosService {
         productosDespachados:
           (despRot.find((x) => x.bodegaId === b.id)?._count._all ?? 0) +
           (despAcond.find((x) => x.bodegaId === b.id)?._count._all ?? 0) +
-          despPosta.filter((x) => x.receiptOrder.bodegaId === b.id).length,
+          despPosta.filter((x) => (x.bodegaId ?? x.receiptOrder.bodegaId) === b.id).length,
         // Canales y productos en una orden abierta: no suman al inventario disponible.
         enOrden:
           (canalesPor.get(clave)?.enOrden ?? 0) +
           (rc?.enOrden ?? 0) +
           (ordRot.find((x) => x.bodegaId === b.id)?._count._all ?? 0) +
           (ordAcond.find((x) => x.bodegaId === b.id)?._count._all ?? 0) +
-          ordPosta.filter((x) => x.receiptOrder.bodegaId === b.id).length,
+          ordPosta.filter((x) => (x.bodegaId ?? x.receiptOrder.bodegaId) === b.id).length,
         subproductos: subproductosPor.get(clave) ?? 0,
       };
     });
@@ -1053,7 +1056,8 @@ export class InventariosService {
       this.prisma.postaReceiptItem.findMany({
         where: {
           plantId: ctx.plantId,
-          receiptOrder: { ...reciboEnInventario, ...(clienteId ? { bodega: { clienteId } } : {}) },
+          receiptOrder: reciboEnInventario,
+          ...(clienteId ? { OR: [{ bodega: { clienteId } }, { bodegaId: null, receiptOrder: { bodega: { clienteId } } }] } : {}),
           despacho: { is: null },
         },
         select: {
@@ -1062,6 +1066,7 @@ export class InventariosService {
           fechaSacrificio: true,
           fechaVencimiento: true,
           product: { select: { codigo: true, nombre: true } },
+          bodega: { select: { nombre: true, cliente: { select: { id: true, nit: true, concepto: true } } } },
           receiptOrder: {
             select: {
               receiptNumber: true,
@@ -1078,7 +1083,7 @@ export class InventariosService {
       ...posta.map((p) => ({
         netoKg: p.netoKg,
         product: p.product,
-        bodega: p.receiptOrder.bodega,
+        bodega: p.bodega ?? p.receiptOrder.bodega,
         orden: `RP${p.receiptOrder.receiptNumber}`,
         fechaSacrificio: p.fechaSacrificio,
         fechaEmpaque: p.receiptOrder.processDate,
@@ -1404,7 +1409,7 @@ export class InventariosService {
     // Lo recibido de terceros que entró a esta bodega al cerrar su recibo.
     const [recibidas, posta] = await Promise.all([
       this.canalesRecibidas(ctx, { AND: [canalRecibidaEnBodega(b.id)] }, true),
-      this.productosPosta(ctx, { receiptOrder: { ...reciboEnInventario, bodegaId: b.id } }, true),
+      this.productosPosta(ctx, { OR: [{ bodegaId: b.id }, { bodegaId: null, receiptOrder: { bodegaId: b.id } }] }, true),
     ]);
     const canalesRecibo = recibidas.map((r) => {
       const f = this.reciboCanalFila(r);
