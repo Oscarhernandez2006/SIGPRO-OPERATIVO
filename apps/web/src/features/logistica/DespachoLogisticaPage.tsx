@@ -69,6 +69,7 @@ const CONFIG_POSTA: ConfigRegistroProductos<OrdenDespachoCanales> = {
   pickingTipo: 'posta',
   modulo: '/despacho-posta',
   pesajeIndividualPorEtiqueta: true,
+  permitirArrumeSinPesar: true,
 };
 
 export function DespachoLogisticaPage({ tipo }: { tipo: TipoDespachoLogistica }) {

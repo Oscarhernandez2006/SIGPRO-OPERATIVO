@@ -805,9 +805,8 @@ model TransferOrderItem {
   @@map("transfer_order_item")
 }
 
-// Arrume del despacho posta / traslado: se sube completo a la báscula, se captura el peso y
-// luego se pistolean sus canastillas. Solo se termina si el neto pesado y el de las etiquetas
-// difieren máximo 1 kg; con un arrume sin terminar la orden no se puede cerrar.
+// Arrume del despacho posta / traslado: cada operario pesa un conjunto y pistolea sus etiquetas.
+// En traslado, el neto pesado se reparte entre las etiquetas si la diferencia no supera 1 kg.
 model Arrume {
   id                   String    @id @default(uuid()) @db.Uuid
   plantId              String    @map("plant_id") @db.Uuid

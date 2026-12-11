@@ -15,6 +15,7 @@ import {
   exigirOperarioArrume,
   excedeTolerancia,
   mensajeDiferencia,
+  bloquearOrdenTraslado,
   type ArrumeRow,
   type OrdenArrume,
 } from './arrume';
@@ -44,10 +45,10 @@ export class ArrumeService {
     return tipo as TipoPicking;
   }
 
-  /** Solo Despacho Posta admite el arrume sin pesar (bruto 0); Traslado siempre se pesa. */
-  private exigirPeso(tipo: TipoPicking, dto: PesoArrumeDto) {
-    if (tipo !== 'posta' && dto.pesoBrutoKg <= 0) {
-      throw new BadRequestException('El peso bruto del arrume debe ser mayor que cero.');
+  /** Peso bruto cero identifica el arrume sin báscula; un peso negativo nunca es válido. */
+  private exigirPeso(dto: PesoArrumeDto) {
+    if (dto.pesoBrutoKg < 0) {
+      throw new BadRequestException('El peso bruto del arrume no puede ser negativo.');
     }
   }
 
@@ -129,7 +130,7 @@ export class ArrumeService {
     const tipo = this.tipo(tipoParam);
     await this.estadoOrden(ctx, tipo, ordenId);
     const [a, terminados] = await Promise.all([
-      arrumeAbierto(this.prisma, this.ref(tipo, ordenId), tipo === 'posta' ? ctx.userId : undefined),
+      arrumeAbierto(this.prisma, this.ref(tipo, ordenId), ctx.userId),
       this.prisma.arrume.findMany({
         where: { ...this.ref(tipo, ordenId), terminadoAt: { not: null } },
         select: arrumeSelect,
@@ -155,16 +156,15 @@ export class ArrumeService {
   /** Paso 1: el arrume está en la báscula y se captura su peso bruto. */
   async iniciar(ctx: AuthContext, tipoParam: string, ordenId: string, dto: PesoArrumeDto) {
     const tipo = this.tipo(tipoParam);
-    this.exigirPeso(tipo, dto);
+    this.exigirPeso(dto);
     await this.ordenActiva(ctx, tipo, ordenId);
     const ocupado = 'Ya tienes un arrume abierto en esta orden: termínalo antes de pesar otro.';
     try {
       const a = await this.prisma.$transaction(async (tx) => {
         if (tipo === 'posta') await bloquearOrdenPosta(tx, ctx, ordenId);
-        if (await arrumeAbierto(tx, this.ref(tipo, ordenId), tipo === 'posta' ? ctx.userId : undefined)) throw new BadRequestException(ocupado);
-        const numero = tipo === 'posta'
-          ? ((await tx.arrume.aggregate({ where: this.ref(tipo, ordenId), _max: { numero: true } }))._max.numero ?? 0) + 1
-          : null;
+        else await bloquearOrdenTraslado(tx, ctx, ordenId);
+        if (await arrumeAbierto(tx, this.ref(tipo, ordenId), ctx.userId)) throw new BadRequestException(ocupado);
+        const numero = ((await tx.arrume.aggregate({ where: this.ref(tipo, ordenId), _max: { numero: true } }))._max.numero ?? 0) + 1;
         return tx.arrume.create({
           data: {
             plantId: ctx.plantId,
@@ -180,7 +180,7 @@ export class ArrumeService {
       });
       return this.dto(a);
     } catch (err) {
-      // Índice único parcial: un arrume abierto por operario en posta; uno por orden en traslado.
+      // Índice único parcial: un arrume abierto por operario y orden.
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') throw new BadRequestException(ocupado);
       throw err;
     }
@@ -189,11 +189,12 @@ export class ArrumeService {
   /** Vuelve a pesar el arrume (p. ej. se bajó o subió una canastilla) o cambia sus taras. */
   async repesar(ctx: AuthContext, id: string, dto: PesoArrumeDto) {
     const { tipo, ordenId } = await this.abiertoPorId(ctx, id);
-    this.exigirPeso(tipo, dto);
+    this.exigirPeso(dto);
     await this.prisma.$transaction(async (tx) => {
       if (tipo === 'posta') await bloquearOrdenPosta(tx, ctx, ordenId);
+      else await bloquearOrdenTraslado(tx, ctx, ordenId);
       const { count } = await tx.arrume.updateMany({
-        where: { id, terminadoAt: null, ...(tipo === 'posta' ? { createdById: ctx.userId } : {}) },
+        where: { id, terminadoAt: null, createdById: ctx.userId },
         data: { pesoBrutoKg: dto.pesoBrutoKg, taraCanastillaKg: dto.taraCanastillaKg, taraEstibaKg: dto.taraEstibaKg ?? 0 },
       });
       if (!count) throw new BadRequestException('El arrume ya no está abierto.');
@@ -247,25 +248,34 @@ export class ArrumeService {
       });
       return this.recargar(id);
     }
-    const r = calcularArrume(a);
-    if (!r.canastillas) throw new BadRequestException('Pistolea las canastillas del arrume antes de terminarlo.');
-    if (excedeTolerancia(r.diferenciaKg)) {
-      throw new BadRequestException({ statusCode: 400, error: DIFERENCIA_ARRUME, message: mensajeDiferencia(r.diferenciaKg) });
-    }
-    let lineas;
-    try {
-      lineas = repartirArrume(
-        r.items.map((i) => Number(i.netoEtiquetaKg)),
-        r.netoKg,
-        r.taraTotalKg,
-      );
-    } catch (err) {
-      throw new BadRequestException((err as Error).message);
-    }
     await this.prisma.$transaction(async (tx) => {
-      const { count } = await tx.arrume.updateMany({ where: { id, terminadoAt: null }, data: { terminadoAt: new Date() } });
+      await bloquearOrdenTraslado(tx, ctx, ordenId);
+      const vigente = await tx.arrume.findFirst({
+        where: { id, plantId: ctx.plantId, createdById: ctx.userId, terminadoAt: null },
+        select: arrumeSelect,
+      });
+      if (!vigente) throw new BadRequestException('El arrume ya no está abierto.');
+      const actual = calcularArrume(vigente);
+      if (!actual.canastillas) throw new BadRequestException('Pistolea las canastillas del arrume antes de terminarlo.');
+      if (excedeTolerancia(actual.diferenciaKg)) {
+        throw new BadRequestException({ statusCode: 400, error: DIFERENCIA_ARRUME, message: mensajeDiferencia(actual.diferenciaKg) });
+      }
+      let lineas;
+      try {
+        lineas = repartirArrume(
+          actual.items.map((i) => Number(i.netoEtiquetaKg)),
+          actual.netoKg,
+          actual.taraTotalKg,
+        );
+      } catch (err) {
+        throw new BadRequestException((err as Error).message);
+      }
+      const { count } = await tx.arrume.updateMany({
+        where: { id, createdById: ctx.userId, terminadoAt: null },
+        data: { terminadoAt: new Date() },
+      });
       if (!count) throw new BadRequestException('El arrume ya está terminado.');
-      for (const [k, i] of r.items.entries()) {
+      for (const [k, i] of actual.items.entries()) {
         const data = { pesoKg: lineas[k].pesoKg, taraKg: lineas[k].taraKg, netoKg: lineas[k].netoKg };
         await tx.transferOrderItem.update({ where: { id: i.id }, data });
       }
@@ -279,9 +289,9 @@ export class ArrumeService {
     await this.prisma.$transaction(async (tx) => {
       if (tipo === 'posta') {
         await bloquearOrdenPosta(tx, ctx, ordenId);
-        const vigente = await tx.arrume.findFirst({ where: { id, createdById: ctx.userId, terminadoAt: null }, select: { id: true } });
-        if (!vigente) throw new BadRequestException('El arrume ya no está abierto.');
-      }
+      } else await bloquearOrdenTraslado(tx, ctx, ordenId);
+      const vigente = await tx.arrume.findFirst({ where: { id, createdById: ctx.userId, terminadoAt: null }, select: { id: true } });
+      if (!vigente) throw new BadRequestException('El arrume ya no está abierto.');
       if (tipo === 'posta') await tx.dispatchProductItem.deleteMany({ where: { arrumeId: id } });
       else await tx.transferOrderItem.deleteMany({ where: { arrumeId: id } });
       await tx.arrume.delete({ where: { id } });
@@ -305,7 +315,7 @@ export class ArrumeService {
       return {
         id: a.id,
         numero: a.numero ?? k + 1,
-        mio: tipo !== 'posta' || a.createdById === ctx.userId,
+        mio: a.createdById === ctx.userId,
         operario: nombres.get(a.createdById) ?? 'Operario desconocido',
         pesoBrutoKg: Number(a.pesoBrutoKg),
         taraCanastillaKg: Number(a.taraCanastillaKg),
@@ -354,7 +364,8 @@ export class ArrumeService {
     try {
       await this.prisma.$transaction(async (tx) => {
         if (tipo === 'posta') await bloquearOrdenPosta(tx, ctx, ordenId);
-        const abierto = await arrumeAbierto(tx, this.ref(tipo, ordenId), tipo === 'posta' ? ctx.userId : undefined);
+        else await bloquearOrdenTraslado(tx, ctx, ordenId);
+        const abierto = await arrumeAbierto(tx, this.ref(tipo, ordenId), ctx.userId);
         if (abierto) {
           const r = calcularArrume(abierto);
           if (r.canastillas) {
@@ -365,7 +376,7 @@ export class ArrumeService {
           }
           await tx.arrume.delete({ where: { id: abierto.id } });
         }
-        const { count } = await tx.arrume.updateMany({ where: { id, terminadoAt: { not: null }, ...(tipo === 'posta' ? { createdById: ctx.userId } : {}) }, data: { terminadoAt: null } });
+        const { count } = await tx.arrume.updateMany({ where: { id, createdById: ctx.userId, terminadoAt: { not: null } }, data: { terminadoAt: null } });
         if (!count) throw new BadRequestException('El arrume ya está abierto.');
       });
     } catch (err) {
@@ -381,12 +392,11 @@ export class ArrumeService {
     await asegurarAccion(this.prisma, ctx, tipo === 'posta' ? '/despacho-posta' : '/traslado', 'eliminar');
     const canastillas = await this.prisma.$transaction(async (tx) => {
       let actual = a;
-      if (tipo === 'posta') {
-        await bloquearOrdenPosta(tx, ctx, ordenId);
-        const vigente = await tx.arrume.findFirst({ where: { id, createdById: ctx.userId }, select: arrumeSelect });
-        if (!vigente) throw new NotFoundException('Arrume no encontrado.');
-        actual = vigente;
-      }
+      if (tipo === 'posta') await bloquearOrdenPosta(tx, ctx, ordenId);
+      else await bloquearOrdenTraslado(tx, ctx, ordenId);
+      const vigente = await tx.arrume.findFirst({ where: { id, createdById: ctx.userId }, select: arrumeSelect });
+      if (!vigente) throw new NotFoundException('Arrume no encontrado.');
+      actual = vigente;
       if (tipo === 'posta') await tx.dispatchProductItem.deleteMany({ where: { arrumeId: id } });
       else await tx.transferOrderItem.deleteMany({ where: { arrumeId: id } });
       await tx.arrume.delete({ where: { id } });

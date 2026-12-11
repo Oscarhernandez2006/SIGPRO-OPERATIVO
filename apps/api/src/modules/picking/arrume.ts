@@ -56,8 +56,8 @@ export function calcularArrume(a: ArrumeRow) {
   );
   const taraTotalKg = r2(taraEtiquetasKg + Number(a.taraEstibaKg));
   const netoEtiquetasKg = r2(items.reduce((s, i) => s + Number(i.netoEtiquetaKg), 0));
-  // Posta sin pesar (bruto 0): los productos salen con el neto de su etiqueta y no hay merma.
-  const sinPesar = !!a.canalDispatchOrderId && Number(a.pesoBrutoKg) === 0;
+  // Sin báscula (bruto 0): se conserva el neto de las etiquetas y no se calcula diferencia.
+  const sinPesar = Number(a.pesoBrutoKg) === 0;
   const netoKg = sinPesar ? netoEtiquetasKg : r2(Number(a.pesoBrutoKg) - taraTotalKg);
   const diferenciaKg = sinPesar ? 0 : r2(netoKg - netoEtiquetasKg);
   return { items, canastillas, taraEtiquetasKg, taraTotalKg, netoKg, netoEtiquetasKg, diferenciaKg };
@@ -72,7 +72,7 @@ export function arrumeAbierto(db: Db, orden: OrdenArrume, operarioId?: string) {
   return db.arrume.findFirst({ where: { ...orden, terminadoAt: null, ...(operarioId ? { createdById: operarioId } : {}) }, select: arrumeSelect });
 }
 
-/** Serializa las operaciones de arrumes y el cierre de una orden de posta. */
+/** Serializa las operaciones de arrumes y el cierre con la fila de la orden. */
 export async function bloquearOrdenPosta(tx: Prisma.TransactionClient, ctx: AuthContext, id: string) {
   const rows = await tx.$queryRaw<{ status: string }[]>`
     SELECT status::text AS status FROM canal_dispatch_order
@@ -82,8 +82,17 @@ export async function bloquearOrdenPosta(tx: Prisma.TransactionClient, ctx: Auth
   if (rows[0].status !== 'activo') throw new BadRequestException('La orden de despacho no está activa.');
 }
 
+export async function bloquearOrdenTraslado(tx: Prisma.TransactionClient, ctx: AuthContext, id: string) {
+  const rows = await tx.$queryRaw<{ status: string }[]>`
+    SELECT status::text AS status FROM transfer_order
+    WHERE id = ${id}::uuid AND plant_id = ${ctx.plantId}::uuid AND deleted_at IS NULL
+    FOR UPDATE`;
+  if (!rows.length) throw new NotFoundException('Orden de traslado no encontrada.');
+  if (rows[0].status !== 'activo') throw new BadRequestException('La orden de traslado no está activa.');
+}
+
 export function exigirOperarioArrume(a: { canalDispatchOrderId: string | null; createdById: string }, ctx: AuthContext) {
-  if (a.canalDispatchOrderId && a.createdById !== ctx.userId) {
+  if (a.createdById !== ctx.userId) {
     throw new BadRequestException('Este arrume pertenece a otro operario.');
   }
 }
@@ -105,7 +114,7 @@ export async function exigirSinArrumeAbierto(db: Db, orden: OrdenArrume) {
 
 /**
  * Al quitar una etiqueta de un arrume ya terminado, el arrume se reabre para volver a pesarlo
- * (su peso ya no cuadra). En posta el límite de abiertos es por operario; en traslado, por orden.
+ * (su peso ya no cuadra). Cada operario mantiene su propio arrume abierto.
  */
 export async function reabrirArrumeAlQuitar(db: Db, arrumeId: string | null, orden: OrdenArrume, ctx?: AuthContext) {
   if (!arrumeId) return;
@@ -113,7 +122,7 @@ export async function reabrirArrumeAlQuitar(db: Db, arrumeId: string | null, ord
   if (!a) return;
   if (ctx) exigirOperarioArrume(a, ctx);
   if (!a.terminadoAt) return;
-  const otro = await db.arrume.findFirst({ where: { ...orden, terminadoAt: null, ...('canalDispatchOrderId' in orden ? { createdById: a.createdById } : {}) }, select: { id: true } });
+  const otro = await db.arrume.findFirst({ where: { ...orden, createdById: a.createdById, terminadoAt: null }, select: { id: true } });
   if (otro) {
     throw new BadRequestException('Termina o cancela el arrume abierto antes de quitar etiquetas de un arrume ya pesado.');
   }

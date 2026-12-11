@@ -1,12 +1,12 @@
 import { Test } from '@nestjs/testing';
-import { DispatchOrderStatus, UserRole } from '@prisma/client';
+import { DispatchOrderStatus, Prisma, UserRole } from '@prisma/client';
 import type { AuthContext } from '../../common/auth/auth-context';
 import { PrismaService } from '../../prisma/prisma.service';
 import { DespachoPostaService } from '../canal-dispatch-order/despacho-posta.service';
 import { CanalDispatchOrderService } from '../canal-dispatch-order/canal-dispatch-order.service';
 import { TransferOrderService } from '../transfer-order/transfer-order.service';
 import { ArrumeService } from './arrume.service';
-import { exigirSinArrumeAbierto, reabrirArrumeAlQuitar } from './arrume';
+import { calcularArrume, exigirSinArrumeAbierto, reabrirArrumeAlQuitar } from './arrume';
 
 const ctx: AuthContext = { plantId: 'planta', userId: 'usuario', role: UserRole.admin };
 const item = (id: string, kg: number) => ({
@@ -45,6 +45,46 @@ async function servicio() {
 }
 
 describe('Pestaña Arrumes: volver a un arrume y eliminarlo completo', () => {
+  it('traslado sin báscula conserva el peso de etiquetas y rechaza pesos negativos', async () => {
+    const decimal = (n: number) => new Prisma.Decimal(n);
+    const r = calcularArrume(
+      {
+        id: 'sin-peso',
+        canalDispatchOrderId: null,
+        transferOrderId: 'ot',
+        numero: 1,
+        createdById: ctx.userId,
+        pesoBrutoKg: decimal(0),
+        taraCanastillaKg: decimal(2),
+        taraEstibaKg: decimal(1),
+        terminadoAt: null,
+        createdAt: new Date(),
+        despachoItems: [],
+        trasladoItems: [
+          {
+            ...item('a', 10),
+            netoEtiquetaKg: decimal(10),
+            taraKg: decimal(0),
+          },
+        ],
+      },
+    );
+    expect(r).toMatchObject({ taraTotalKg: 3, netoKg: 10, netoEtiquetasKg: 10, diferenciaKg: 0 });
+
+    const { db, service } = await servicio();
+    db.arrume.findFirst.mockResolvedValue(null);
+    db.arrume.aggregate.mockResolvedValue({ _max: { numero: null } });
+    db.arrume.create.mockImplementation(async ({ data }) =>
+      arrume('sin-peso', { ...data, canalDispatchOrderId: null, transferOrderId: 'ot', despachoItems: [], trasladoItems: [] }),
+    );
+    await expect(service.iniciar(ctx, 'traslado', 'ot', { pesoBrutoKg: 0, taraCanastillaKg: 0 })).resolves.toMatchObject({
+      pesoBrutoKg: 0,
+    });
+    await expect(service.iniciar(ctx, 'traslado', 'ot', { pesoBrutoKg: -1, taraCanastillaKg: 0 })).rejects.toThrow(
+      'no puede ser negativo',
+    );
+  });
+
   it('lista todos los arrumes numerados con su estado y canastillas', async () => {
     const { db, service } = await servicio();
     db.arrume.findMany.mockResolvedValue([arrume('x'), arrume('y', { terminadoAt: null, despachoItems: [] })]);
@@ -64,7 +104,7 @@ describe('Pestaña Arrumes: volver a un arrume y eliminarlo completo', () => {
     expect(r).toMatchObject({ pesoBrutoKg: 400, taraEstibaKg: 2, canastillas: 2 });
   });
 
-  describe('Arrumes simultáneos de posta', () => {
+  describe('Arrumes simultáneos por operario', () => {
     const otro = { ...ctx, userId: 'usuario-2' };
 
     it('devuelve a cada operario su arrume, con peso y número propios', async () => {
@@ -145,12 +185,55 @@ describe('Pestaña Arrumes: volver a un arrume y eliminarlo completo', () => {
       expect(db.arrume.update).toHaveBeenCalledWith({ where: { id: 'ajeno' }, data: { terminadoAt: null } });
     });
 
-    it('mantiene un solo arrume compartido por orden de traslado', async () => {
+    it('mantiene un arrume abierto por operario en una orden de traslado', async () => {
       const { db, service } = await servicio();
       db.arrume.findFirst.mockResolvedValue(null);
       db.arrume.findMany.mockResolvedValue([]);
       await service.abierto(ctx, 'traslado', 'ot');
-      expect(db.arrume.findFirst.mock.calls[0][0].where).toEqual({ transferOrderId: 'ot', terminadoAt: null });
+      expect(db.arrume.findFirst.mock.calls[0][0].where).toEqual({
+        transferOrderId: 'ot',
+        terminadoAt: null,
+        createdById: ctx.userId,
+      });
+    });
+
+    it('crea arrumes independientes por operario con numeración compartida y secuencial', async () => {
+      const { db, service } = await servicio();
+      db.arrume.findFirst.mockResolvedValue(null);
+      db.arrume.aggregate.mockResolvedValueOnce({ _max: { numero: null } }).mockResolvedValueOnce({ _max: { numero: 1 } });
+      db.arrume.create.mockImplementation(async ({ data }) =>
+        arrume(`a${data.numero}`, {
+          ...data,
+          canalDispatchOrderId: null,
+          transferOrderId: 'ot',
+          terminadoAt: null,
+          despachoItems: [],
+          trasladoItems: [],
+        }),
+      );
+      const peso = { pesoBrutoKg: 100, taraCanastillaKg: 0, taraEstibaKg: 0 };
+      expect(await service.iniciar(ctx, 'traslado', 'ot', peso)).toMatchObject({ numero: 1 });
+      expect(await service.iniciar({ ...ctx, userId: 'usuario-2' }, 'traslado', 'ot', peso)).toMatchObject({ numero: 2 });
+      expect(db.arrume.findFirst.mock.calls.map(([q]) => q.where.createdById)).toEqual([ctx.userId, 'usuario-2']);
+      expect(db.$queryRaw).toHaveBeenCalledTimes(2);
+    });
+
+    it('no permite modificar el arrume de traslado de otro operario', async () => {
+      const { db, service } = await servicio();
+      db.arrume.findFirst.mockResolvedValue(
+        arrume('ajeno', {
+          canalDispatchOrderId: null,
+          transferOrderId: 'ot',
+          createdById: 'usuario-2',
+          terminadoAt: null,
+          despachoItems: [],
+          trasladoItems: [],
+        }),
+      );
+      await expect(service.repesar(ctx, 'ajeno', { pesoBrutoKg: 20, taraCanastillaKg: 0 })).rejects.toThrow(
+        'otro operario',
+      );
+      expect(db.$transaction).not.toHaveBeenCalled();
     });
 
     it('vuelve a comprobar arrumes después de bloquear la orden al cerrar', async () => {

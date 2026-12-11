@@ -12,7 +12,7 @@ import { verificarPinSupervisor } from '../../common/auth/supervisor-pin';
 import { PLANT_DAY_CUTOFF_HOUR, plantDateOnly } from '../../common/plant-date';
 import { advertenciaAntiguedad } from '../inventarios/advertencia-antiguedad';
 import { validarEnPicking } from '../picking/validar-picking';
-import { exigirSinArrumeAbierto, reabrirArrumeAlQuitar } from '../picking/arrume';
+import { bloquearOrdenTraslado, exigirSinArrumeAbierto, reabrirArrumeAlQuitar } from '../picking/arrume';
 import { exigirPreordenesCompletas } from '../picking/preordenes-completas';
 import {
   AnularTransferOrderDto,
@@ -505,6 +505,19 @@ export class TransferOrderService {
         async (tx) => {
           // Una pieza y su canastilla no pueden trasladarse a la vez desde dos estaciones.
           await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`traslado:${ctx.plantId}`}))`;
+          if (opciones.arrumeId) {
+            await bloquearOrdenTraslado(tx, ctx, ot.id);
+            const arrume = await tx.arrume.findFirst({
+              where: {
+                id: opciones.arrumeId,
+                transferOrderId: ot.id,
+                createdById: ctx.userId,
+                terminadoAt: null,
+              },
+              select: { id: true },
+            });
+            if (!arrume) throw new BadRequestException('El arrume ya no está abierto o pertenece a otro operario.');
+          }
           const creados = [];
           for (const l of lineas) {
             actual = l.codigo;
@@ -580,7 +593,8 @@ export class TransferOrderService {
       );
     }
     await this.prisma.$transaction(async (tx) => {
-      await reabrirArrumeAlQuitar(tx, item.arrumeId, { transferOrderId: item.transferOrderId });
+      await bloquearOrdenTraslado(tx, ctx, item.transferOrderId);
+      await reabrirArrumeAlQuitar(tx, item.arrumeId, { transferOrderId: item.transferOrderId }, ctx);
       await tx.transferOrderItem.delete({ where: { id: item.id } });
     });
     return { ok: true };
@@ -592,13 +606,17 @@ export class TransferOrderService {
     if (ot.status !== DispatchOrderStatus.activo) {
       throw new BadRequestException('La orden de traslado no est\u00e1 activa.');
     }
-    await exigirSinArrumeAbierto(this.prisma, { transferOrderId: ot.id });
-    await exigirPreordenesCompletas(this.prisma, ctx.plantId, { transferOrderId: ot.id }, pin);
-    await this.prisma.transferOrder.update({
-      where: { id: ot.id },
-      data: { status: DispatchOrderStatus.facturado, closedAt: new Date(), closedById: ctx.userId },
+    return this.prisma.$transaction(async (tx) => {
+      await bloquearOrdenTraslado(tx, ctx, ot.id);
+      await exigirSinArrumeAbierto(tx, { transferOrderId: ot.id });
+      await exigirPreordenesCompletas(this.prisma, ctx.plantId, { transferOrderId: ot.id }, pin);
+      const { count } = await tx.transferOrder.updateMany({
+        where: { id: ot.id, status: DispatchOrderStatus.activo },
+        data: { status: DispatchOrderStatus.facturado, closedAt: new Date(), closedById: ctx.userId },
+      });
+      if (!count) throw new BadRequestException('La orden de traslado ya fue cerrada.');
+      return { ok: true };
     });
-    return { ok: true };
   }
 }
 

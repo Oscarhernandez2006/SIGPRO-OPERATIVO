@@ -226,7 +226,7 @@ export function useArrumeAbierto(tipo: TipoPicking, ordenId: string | null) {
         )
       ).data,
     enabled: !!ordenId && !!user,
-    refetchInterval: tipo === 'posta' ? 5000 : false,
+    refetchInterval: 5000,
   });
 }
 
@@ -330,7 +330,7 @@ export function useArrumes(tipo: TipoPicking, ordenId: string | null, enabled = 
     queryKey: ['arrume', tipo, ordenId, 'lista', user?.id],
     queryFn: async () => (await api.get<ArrumeListado[]>(`/picking/${tipo}/${ordenId}/arrumes`)).data,
     enabled: !!ordenId && !!user && enabled,
-    refetchInterval: tipo === 'posta' ? 5000 : false,
+    refetchInterval: enabled ? 5000 : false,
   });
 }
 
