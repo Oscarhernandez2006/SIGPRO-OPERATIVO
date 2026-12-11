@@ -1254,12 +1254,16 @@ async function instalarActualizacion(relanzar = true) {
     fs.rmSync(path.join(dirActualizacion(), 'resultado.json'), { force: true });
     logUpdater('INFO', `Instalador copiado a ${destino}; disparando la tarea ${TAREA_ACTUALIZAR}${relanzar ? ' y relanzando al terminar' : ''}.`);
     // Ayudante del lado del usuario: dispara la tarea, espera a que termine y vuelve a abrir la app.
+    const ayudanteLog = path.join(dirActualizacion(), 'ayudante.log').replace(/'/g, "''");
     const script = [
       `$t = '${TAREA_ACTUALIZAR}'`,
       `$exe = '${process.execPath.replace(/'/g, "''")}'`,
       `$res = '${path.join(dirActualizacion(), 'resultado.json').replace(/'/g, "''")}'`,
+      `$log = '${ayudanteLog}'`,
+      'function Log($m) { "$(Get-Date -Format \'yyyy-MM-dd HH:mm:ss\') $m" | Out-File -FilePath $log -Append -Encoding utf8 }',
       'Start-Sleep -Seconds 2',
       'schtasks.exe /Run /TN $t | Out-Null',
+      'Log "Tarea disparada (schtasks $LASTEXITCODE)."',
       ...(relanzar
         ? [
             '$fin = (Get-Date).AddMinutes(10)',
@@ -1267,15 +1271,20 @@ async function instalarActualizacion(relanzar = true) {
             // Espera a que la tarea escriba resultado.json; si en 30 s no arrancó (o ya no está corriendo) sigue adelante.
             'do { Start-Sleep -Seconds 2; $estado = [string](Get-ScheduledTask -TaskName $t -ErrorAction SilentlyContinue).State } while (-not (Test-Path $res) -and ($estado -eq "Running" -or (Get-Date) -lt $gracia) -and (Get-Date) -lt $fin)',
             'Start-Sleep -Seconds 1',
+            'Log "Reabriendo la app."',
             'Start-Process -FilePath $exe',
           ]
         : []),
     ].join('; ');
-    const hijo = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-Command', script], {
-      detached: true,
-      stdio: 'ignore',
-      windowsHide: true,
-    });
+    // PowerShell lanzado directamente como proceso "detached" (sin consola) muere al arrancar, y uno
+    // normal muere con la app (Node lo ata a ella). `cmd /c start` le da su propia consola (oculta) y
+    // sobrevive al cierre; el script va codificado para que cmd no interprete | " ni paréntesis.
+    const codificado = Buffer.from(script, 'utf16le').toString('base64');
+    const hijo = spawn(
+      'cmd.exe',
+      [`/d /c start "" /min powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand ${codificado}`],
+      { detached: true, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true },
+    );
     hijo.unref();
     autoUpdater.autoInstallOnAppQuit = false;
     app.quit();
