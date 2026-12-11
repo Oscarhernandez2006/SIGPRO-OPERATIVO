@@ -512,8 +512,8 @@ export class ProductionOrderService {
     const orden = await this.prisma.productionOrder.findUniqueOrThrow({ where: { id: productionOrderId }, select: { opNumber: true } });
     return {
       pieza,
-      // Código por orden: OP{op}{estación}{pesada}; la pesada corre por estación en toda la OP.
-      codigo: await siguienteCodigoOrden(this.prisma, ctx.plantId, 'OP', productionOrderId, orden.opNumber, dto.estacion),
+      // Código por orden: OP{op}{estación}{pesada}; las piezas corren por estación en toda la OP (0001-4999).
+      codigo: await siguienteCodigoOrden(this.prisma, ctx.plantId, 'OP', productionOrderId, orden.opNumber, dto.estacion, 'P'),
     };
   }
 
@@ -594,7 +594,7 @@ export class ProductionOrderService {
               productId: dto.productId,
               tiendaId: dto.tiendaId,
               numero,
-              codigo: await siguienteCodigoOrden(tx, ctx.plantId, 'OP', productionOrderId, order.opNumber, duena),
+              codigo: await siguienteCodigoOrden(tx, ctx.plantId, 'OP', productionOrderId, order.opNumber, duena, 'C'),
               estacion: duena,
               createdById: ctx.userId,
             },

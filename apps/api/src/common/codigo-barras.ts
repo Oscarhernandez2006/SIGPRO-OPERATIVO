@@ -74,21 +74,25 @@ export function normalizarCodigoBarras(codigo: string): string {
   return valor;
 }
 
-// ---- Formato por orden: OP{orden}{estación}{n} (piezas y canastillas en una misma serie) ----
+// ---- Formato por orden: OP{orden}{estación}{n}. Piezas 0001-4999 y canastillas 5001-9999 ----
 
 export type PrefijoOrden = 'OP' | 'OC';
-/** Clase del código: P pieza, C canastilla. Solo la llevan impresa los códigos anteriores (OP41C0003). */
+/** Clase del código: P pieza, C canastilla. Los anteriores de canastilla llevan la C impresa (OP41C0003). */
 export type ClaseCodigo = 'P' | 'C';
-/** Serie única por orden y estación: piezas y canastillas comparten el mismo contador. */
-const SERIE_UNICA: ClaseCodigo = 'P';
 const DIGITOS_PESADA = 4;
-const MAX_PESADA = 10 ** DIGITOS_PESADA - 1;
+/**
+ * Cada orden y estación lleva dos contadores independientes (no se intercalan): piezas desde 0001
+ * y canastillas desde 5001 (BASE_CANASTILLA + n), sin letra y del mismo largo. Los códigos
+ * anteriores (serie compartida < 5000 o con C) se siguen leyendo igual.
+ */
+const BASE_CANASTILLA = 5000;
+const MAX_POR_CLASE = BASE_CANASTILLA - 1;
 
 export interface PartesCodigoOrden {
   prefijo: PrefijoOrden;
   orden: number;
   estacion: number;
-  /** 'C' solo en los códigos anteriores con letra; los vigentes siempre 'P' (la tabla dice qué es). */
+  /** C si lleva la letra (anteriores) o si el consecutivo es del rango de canastillas (5001+). */
   clase: ClaseCodigo;
   consecutivo: number;
 }
@@ -101,12 +105,13 @@ export function codigoDeOrden(prefijo: PrefijoOrden, orden: number, estacion: nu
 export function partesCodigoOrden(codigo: string): PartesCodigoOrden | null {
   const m = /^(OP|OC)(\d{1,7})([1-9])(C?)(\d{4})$/.exec(codigo.trim().toUpperCase());
   if (!m) return null;
-  return { prefijo: m[1] as PrefijoOrden, orden: Number(m[2]), estacion: Number(m[3]), clase: m[4] ? 'C' : 'P', consecutivo: Number(m[5]) };
+  const consecutivo = Number(m[5]);
+  return { prefijo: m[1] as PrefijoOrden, orden: Number(m[2]), estacion: Number(m[3]), clase: m[4] || consecutivo > BASE_CANASTILLA ? 'C' : 'P', consecutivo };
 }
 
 /**
- * Reserva el siguiente código de la orden para la estación (pieza o canastilla, misma serie).
- * `ordenId` es el id de la OP o de la OC y `orden` su número.
+ * Reserva el siguiente código de la orden para la estación: pieza (0001-4999) o canastilla
+ * (5001-9999), cada una con su propio contador. `ordenId` es el id de la OP o de la OC.
  */
 export async function siguienteCodigoOrden(
   db: Db,
@@ -115,23 +120,26 @@ export async function siguienteCodigoOrden(
   ordenId: string,
   orden: number,
   estacionNombre: string | null | undefined,
+  clase: ClaseCodigo,
 ): Promise<string> {
   const estacion = await estacionParaCodigo(db, plantId, estacionNombre);
   const { ultimo } = await db.codigoBarrasSecuenciaOrden.upsert({
-    where: { ordenId_estacion_clase: { ordenId, estacion, clase: SERIE_UNICA } },
-    create: { ordenId, estacion, clase: SERIE_UNICA, ultimo: 1 },
+    where: { ordenId_estacion_clase: { ordenId, estacion, clase } },
+    create: { ordenId, estacion, clase, ultimo: 1 },
     update: { ultimo: { increment: 1 } },
     select: { ultimo: true },
   });
-  if (ultimo > MAX_PESADA) {
-    throw new BadRequestException(`La estación ${estacion} agotó los ${MAX_PESADA} códigos de la ${prefijo}${orden}.`);
+  if (ultimo > MAX_POR_CLASE) {
+    throw new BadRequestException(
+      `La estación ${estacion} agotó los ${MAX_POR_CLASE} códigos de ${clase === 'C' ? 'canastilla' : 'pieza'} de la ${prefijo}${orden}.`,
+    );
   }
-  return codigoDeOrden(prefijo, orden, estacion, ultimo);
+  return codigoDeOrden(prefijo, orden, estacion, clase === 'C' ? BASE_CANASTILLA + ultimo : ultimo);
 }
 
-/** Último consecutivo entregado a la estación en la orden (para validar un código reservado por el cliente). */
+/** Último consecutivo de pieza entregado a la estación en la orden (para validar un código reservado por el cliente). */
 export async function ultimoCodigoOrden(db: Db, ordenId: string, estacion: number): Promise<number> {
-  const s = await db.codigoBarrasSecuenciaOrden.findUnique({ where: { ordenId_estacion_clase: { ordenId, estacion, clase: SERIE_UNICA } }, select: { ultimo: true } });
+  const s = await db.codigoBarrasSecuenciaOrden.findUnique({ where: { ordenId_estacion_clase: { ordenId, estacion, clase: 'P' } }, select: { ultimo: true } });
   return s?.ultimo ?? 0;
 }
 

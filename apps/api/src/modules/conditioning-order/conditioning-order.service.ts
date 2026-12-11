@@ -339,8 +339,8 @@ export class ConditioningOrderService {
             retoma: !!retoma,
             canastillaId,
             pieza,
-            // Código por orden: OC{oc}{estación}{pesada}; la pesada corre por estación en toda la OC.
-            codigo: await siguienteCodigoOrden(tx, ctx.plantId, 'OC', oc.id, oc.ocNumber, dto.estacion),
+            // Código por orden: OC{oc}{estación}{pesada}; los paquetes corren por estación en toda la OC (0001-4999).
+            codigo: await siguienteCodigoOrden(tx, ctx.plantId, 'OC', oc.id, oc.ocNumber, dto.estacion, 'P'),
             taraKg: dto.taraKg,
             brutoKg: dto.brutoKg,
             netoKg: dto.netoKg,
@@ -445,7 +445,7 @@ export class ConditioningOrderService {
         productId: dto.productId,
         tiendaId: dto.tiendaId,
         numero: (agg._max.numero ?? 0) + 1,
-        codigo: await siguienteCodigoOrden(tx, ctx.plantId, 'OC', conditioningOrderId, ocNumber, duena),
+        codigo: await siguienteCodigoOrden(tx, ctx.plantId, 'OC', conditioningOrderId, ocNumber, duena, 'C'),
         estacion: duena,
         createdById: ctx.userId,
       },
