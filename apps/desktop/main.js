@@ -1186,6 +1186,11 @@ function prepararAyudanteConVentana(ayudanteLog) {
   fs.rmSync(listo, { force: true });
   // Con BOM: Windows PowerShell 5.1 lee como ANSI los .ps1 UTF-8 sin BOM (se dañan las tildes).
   fs.writeFileSync(path.join(dir, 'ayudante.ps1'), '\ufeff' + fs.readFileSync(origen, 'utf8').replace(/^\ufeff/, ''), 'utf8');
+  try {
+    fs.copyFileSync(path.join(path.dirname(origen), 'logo.png'), path.join(dir, 'logo.png'));
+  } catch {
+    // Sin logo la ventana igual se muestra.
+  }
   fs.writeFileSync(
     path.join(dir, 'ayudante.json'),
     JSON.stringify({
