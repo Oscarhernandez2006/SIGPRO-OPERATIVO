@@ -16,7 +16,7 @@ $proceso = [IO.Path]::GetFileNameWithoutExtension($cfg.exe)
 
 function Log($m) { "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') $m" | Out-File -FilePath $cfg.log -Append -Encoding utf8 }
 
-# --- Ventana (colores de la marca: verde azulado de SIGPRO y verde del logo Santa Cruz) -----------
+# --- Ventana (blanca y corporativa; acentos verde azulado de SIGPRO y verde del logo) -------------
 $form = $null
 try {
   Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -25,19 +25,34 @@ try {
   [Windows.Forms.Application]::EnableVisualStyles()
 
   $c = @{
-    fondoA  = [Drawing.Color]::FromArgb(9, 43, 38)     # #092b26
-    fondoB  = [Drawing.Color]::FromArgb(0, 92, 78)     # #005c4e
-    borde   = [Drawing.Color]::FromArgb(47, 85, 79)    # #2f554f
-    pista   = [Drawing.Color]::FromArgb(28, 72, 66)    # #1c4842
-    verde   = [Drawing.Color]::FromArgb(87, 173, 49)   # #57ad31 (logo)
-    blanco  = [Drawing.Color]::FromArgb(241, 246, 245)
-    suave   = [Drawing.Color]::FromArgb(167, 189, 184) # #a7bdb8
-    tenue   = [Drawing.Color]::FromArgb(104, 140, 133)
-    aviso   = [Drawing.Color]::FromArgb(245, 182, 66)
+    blanco    = [Drawing.Color]::White
+    pie       = [Drawing.Color]::FromArgb(248, 250, 251)
+    linea     = [Drawing.Color]::FromArgb(229, 231, 235)
+    borde     = [Drawing.Color]::FromArgb(209, 213, 219)
+    titulo    = [Drawing.Color]::FromArgb(17, 24, 39)
+    marca     = [Drawing.Color]::FromArgb(31, 41, 55)   # #1F2937, como "SIGPRO" en el ingreso
+    texto     = [Drawing.Color]::FromArgb(75, 85, 99)
+    gris      = [Drawing.Color]::FromArgb(156, 163, 175)
+    primario  = [Drawing.Color]::FromArgb(0, 107, 91)   # #006b5b (primary de SIGPRO)
+    primSuave = [Drawing.Color]::FromArgb(230, 242, 239)
+    verde     = [Drawing.Color]::FromArgb(87, 173, 49)  # #57ad31 (logo)
+    aviso     = [Drawing.Color]::FromArgb(180, 83, 9)
   }
-  $ancho = 520; $alto = 340
+  $ancho = 600; $alto = 372; $margen = 36; $altoPie = 56
 
-  $form = New-Object Windows.Forms.Form
+  # Ventana sin marco con sombra del sistema (si no se puede compilar, sin sombra).
+  try {
+    Add-Type -ReferencedAssemblies System.Windows.Forms -TypeDefinition @"
+public class SigproVentana : System.Windows.Forms.Form {
+  protected override System.Windows.Forms.CreateParams CreateParams {
+    get { var cp = base.CreateParams; cp.ClassStyle |= 0x20000; return cp; }
+  }
+}
+"@
+    $form = New-Object SigproVentana
+  } catch {
+    $form = New-Object Windows.Forms.Form
+  }
   $form.SuspendLayout()
   $form.AutoScaleDimensions = New-Object Drawing.SizeF(96, 96)
   $form.AutoScaleMode = 'Dpi'
@@ -45,32 +60,103 @@ try {
   $form.FormBorderStyle = 'None'
   $form.StartPosition = 'CenterScreen'
   $form.ClientSize = New-Object Drawing.Size($ancho, $alto)
-  $form.BackColor = $c.fondoA
+  $form.BackColor = $c.blanco
   $form.TopMost = $true
-  # Sin parpadeo al repintar el degradado mientras se anima la barra.
   $form.GetType().GetProperty('DoubleBuffered', [Reflection.BindingFlags]'NonPublic,Instance').SetValue($form, $true, $null)
   try { $form.Icon = [Drawing.Icon]::ExtractAssociatedIcon($cfg.exe) } catch {}
   $script:permitirCierre = $false
+  $script:pasoActual = 1
+  $script:fallo = $false
   $form.add_FormClosing({ param($s, $e) if (-not $script:permitirCierre) { $e.Cancel = $true } })
-  # Fondo: degradado verde azulado, franja verde arriba y borde fino.
+
+  $nombresPasos = 'Cerrar SIGPRO', 'Instalar versión', 'Abrir SIGPRO'
+  # Lo dibujado a mano (franja, divisor, etiqueta de versión, pasos, pie y borde).
   $form.add_Paint({
       param($s, $e)
-      $r = $s.ClientRectangle
       $g = $e.Graphics
-      $pincel = New-Object Drawing.Drawing2D.LinearGradientBrush($r, $c.fondoA, $c.fondoB, [single]65)
-      $g.FillRectangle($pincel, $r); $pincel.Dispose()
-      $franja = New-Object Drawing.SolidBrush($c.verde)
-      $g.FillRectangle($franja, 0, 0, $r.Width, [int](4 * $g.DpiY / 96)); $franja.Dispose()
-      $lapiz = New-Object Drawing.Pen($c.borde)
-      $g.DrawRectangle($lapiz, 0, 0, $r.Width - 1, $r.Height - 1); $lapiz.Dispose()
+      $g.SmoothingMode = 'AntiAlias'
+      $g.TextRenderingHint = 'ClearTypeGridFit'
+      $k = $g.DpiX / 96
+      $W = $s.ClientSize.Width; $H = $s.ClientSize.Height
+      $px = { param($v) [single]($v * $k) }
+
+      # Franja superior: degradado verde azulado → verde.
+      $rf = New-Object Drawing.RectangleF(0, 0, $W, (& $px 4))
+      $b = New-Object Drawing.Drawing2D.LinearGradientBrush($rf, $c.primario, $c.verde, [single]0)
+      $g.FillRectangle($b, $rf); $b.Dispose()
+
+      # Etiqueta de versión (píldora) a la derecha del encabezado.
+      $fv = New-Object Drawing.Font('Segoe UI Semibold', 8.5)
+      $tv = "Versión $($cfg.version)"
+      $sz = $g.MeasureString($tv, $fv)
+      $pw = $sz.Width + (& $px 20); $ph = & $px 24
+      $pxx = $W - (& $px $margen) - $pw; $pyy = & $px 44
+      $ruta = New-Object Drawing.Drawing2D.GraphicsPath
+      $d = $ph
+      $ruta.AddArc($pxx, $pyy, $d, $d, 90, 180); $ruta.AddArc($pxx + $pw - $d, $pyy, $d, $d, 270, 180); $ruta.CloseFigure()
+      $b = New-Object Drawing.SolidBrush($c.primSuave); $g.FillPath($b, $ruta); $b.Dispose(); $ruta.Dispose()
+      $b = New-Object Drawing.SolidBrush($c.primario)
+      $g.DrawString($tv, $fv, $b, $pxx + ($pw - $sz.Width) / 2, $pyy + ($ph - $sz.Height) / 2); $b.Dispose(); $fv.Dispose()
+
+      # Divisor bajo el encabezado.
+      $l = New-Object Drawing.Pen($c.linea, [single][Math]::Max(1, $k))
+      $g.DrawLine($l, (& $px $margen), (& $px 118), $W - (& $px $margen), (& $px 118))
+
+      # Pasos: círculo numerado + nombre, unidos por una línea.
+      $fn = New-Object Drawing.Font('Segoe UI Semibold', 8.5)
+      $fp = New-Object Drawing.Font('Segoe UI Semibold', 9)
+      $yC = & $px 262; $r = & $px 11
+      $anchoUtil = $W - 2 * (& $px $margen)
+      $tramo = $anchoUtil / 3
+      for ($i = 0; $i -lt 3; $i++) {
+        $n = $i + 1
+        $hecho = $n -lt $script:pasoActual -or ($n -eq 3 -and $script:pasoActual -gt 3)
+        $actual = $n -eq $script:pasoActual
+        # Si la instalación falló, el paso "Instalar" queda marcado en naranja con "!".
+        $fallido = $script:fallo -and $n -eq 2
+        if ($fallido) { $hecho = $false; $actual = $false }
+        $colorPaso = if ($fallido) { $c.aviso } elseif ($hecho) { $c.verde } elseif ($actual) { $c.primario } else { $c.gris }
+        $cx = (& $px $margen) + $i * $tramo + $r
+        $rect = New-Object Drawing.RectangleF(($cx - $r), ($yC - $r), (2 * $r), (2 * $r))
+        if ($hecho -or $actual -or $fallido) {
+          $b = New-Object Drawing.SolidBrush($colorPaso); $g.FillEllipse($b, $rect); $b.Dispose()
+        } else {
+          $p = New-Object Drawing.Pen($c.borde, [single](1.5 * $k)); $g.DrawEllipse($p, $rect); $p.Dispose()
+        }
+        $sf = New-Object Drawing.StringFormat; $sf.Alignment = 'Center'; $sf.LineAlignment = 'Center'
+        $b = New-Object Drawing.SolidBrush($(if ($hecho -or $actual -or $fallido) { $c.blanco } else { $c.gris }))
+        $g.DrawString($(if ($fallido) { '!' } elseif ($hecho) { '✓' } else { "$n" }), $fn, $b, $rect, $sf); $b.Dispose()
+        $b = New-Object Drawing.SolidBrush($(if ($fallido) { $c.aviso } elseif ($actual) { $c.titulo } elseif ($hecho) { $c.texto } else { $c.gris }))
+        $tx = $cx + $r + (& $px 8)
+        $tsz = $g.MeasureString($nombresPasos[$i], $fp)
+        $g.DrawString($nombresPasos[$i], $fp, $b, $tx, $yC - $tsz.Height / 2); $b.Dispose()
+        if ($i -lt 2) {
+          $x1 = $tx + $tsz.Width + (& $px 8); $x2 = (& $px $margen) + ($i + 1) * $tramo - (& $px 8)
+          if ($x2 -gt $x1) {
+            $p = New-Object Drawing.Pen($(if ($hecho) { $c.verde } else { $c.linea }), [single](1.5 * $k))
+            $g.DrawLine($p, $x1, $yC, $x2, $yC); $p.Dispose()
+          }
+        }
+      }
+      $fn.Dispose(); $fp.Dispose()
+
+      # Pie gris claro con línea superior.
+      $yp = $H - (& $px $altoPie)
+      $b = New-Object Drawing.SolidBrush($c.pie); $g.FillRectangle($b, 0, $yp, $W, $H - $yp); $b.Dispose()
+      $g.DrawLine($l, 0, $yp, $W, $yp)
+      $l.Dispose()
+
+      # Borde exterior.
+      $p = New-Object Drawing.Pen($c.borde); $g.DrawRectangle($p, 0, 0, $W - 1, $H - 1); $p.Dispose()
     })
 
-  function Etiqueta($texto, $x, $y, $w, $h, $tamano, $familia, $color, $alineacion = 'MiddleCenter') {
+  function Etiqueta($texto, $x, $y, $w, $h, $tamano, $familia, $color, $fondo, $alineacion = 'MiddleLeft') {
     $l = New-Object Windows.Forms.Label
     $l.Text = $texto
     $l.AutoSize = $false
     $l.TextAlign = $alineacion
-    $l.BackColor = [Drawing.Color]::Transparent
+    $l.UseMnemonic = $false
+    $l.BackColor = $fondo
     $l.SetBounds($x, $y, $w, $h)
     $l.Font = New-Object Drawing.Font($familia, $tamano, [Drawing.FontStyle]::Regular)
     $l.ForeColor = $color
@@ -78,51 +164,50 @@ try {
     $l
   }
 
+  # Encabezado: logo + SIGPRO, como en la pantalla de ingreso.
   $logo = Join-Path $PSScriptRoot 'logo.png'
+  $xMarca = $margen
   if (Test-Path $logo) {
     $pb = New-Object Windows.Forms.PictureBox
     $pb.Image = [Drawing.Image]::FromFile($logo)
     $pb.SizeMode = 'Zoom'
-    $pb.BackColor = [Drawing.Color]::Transparent
-    $pb.SetBounds([int](($ancho - 150) / 2), 26, 150, 106)
+    $pb.BackColor = $c.blanco
+    $pb.SetBounds($margen, 26, 104, 74)
     $form.Controls.Add($pb)
+    $xMarca = $margen + 118
   }
-  [void](Etiqueta 'SIGPRO' 0 136 $ancho 40 24 'Segoe UI Black' $c.blanco)
-  [void](Etiqueta 'SISTEMA DE GESTIÓN DE PRODUCCIÓN' 0 174 $ancho 18 7.5 'Segoe UI Semibold' $c.suave)
-  $txt = Etiqueta "Preparando la actualización a la versión $($cfg.version)" 20 206 ($ancho - 40) 26 11.5 'Segoe UI Semibold' $c.blanco
+  [void](Etiqueta 'SIGPRO' $xMarca 32 220 40 24 'Segoe UI Black' $c.marca $c.blanco)
+  [void](Etiqueta 'SISTEMA DE GESTIÓN DE PRODUCCIÓN' ($xMarca + 2) 72 300 18 7.5 'Segoe UI Semibold' $c.texto $c.blanco)
 
-  # Barra de progreso propia (indeterminada): un tramo verde que recorre la pista.
+  # Cuerpo: estado actual.
+  $titulo = Etiqueta 'Preparando la actualización' $margen 138 ($ancho - 2 * $margen) 30 14 'Segoe UI Semibold' $c.titulo $c.blanco
+  $detalle = Etiqueta "Cerrando SIGPRO para instalar la versión $($cfg.version)." $margen 168 ($ancho - 2 * $margen) 22 9.5 'Segoe UI' $c.texto $c.blanco
+
+  # Barra de progreso fina (indeterminada).
   $pista = New-Object Windows.Forms.Panel
-  $pista.SetBounds(80, 242, $ancho - 160, 6)
-  $pista.BackColor = $c.pista
+  $pista.SetBounds($margen, 206, $ancho - 2 * $margen, 4)
+  $pista.BackColor = $c.linea
   $relleno = New-Object Windows.Forms.Panel
-  $relleno.BackColor = $c.verde
-  $relleno.SetBounds(-120, 0, 120, 6)
+  $relleno.BackColor = $c.primario
+  $relleno.SetBounds(-160, 0, 160, 4)
   $pista.Controls.Add($relleno)
   $form.Controls.Add($pista)
 
-  # Pasos: Cerrar › Instalar › Abrir (el actual en verde, los hechos en blanco).
-  $pasos = @()
-  $nombres = 'Cerrar', 'Instalar', 'Abrir'
-  $anchoPaso = [int](($ancho - 160) / 3)
-  for ($i = 0; $i -lt 3; $i++) {
-    $pasos += Etiqueta "$($i + 1)  $($nombres[$i])" (80 + $i * $anchoPaso) 256 $anchoPaso 22 9 'Segoe UI Semibold' $c.tenue
-  }
-  [void](Etiqueta 'No cierres ni apagues el equipo: SIGPRO se abrirá solo.' 0 292 $ancho 18 8.5 'Segoe UI' $c.suave)
-  [void](Etiqueta "Agropecuaria Santa Cruz  ·  Versión $($cfg.version)" 0 314 $ancho 16 7.5 'Segoe UI' $c.tenue)
+  # Pie.
+  [void](Etiqueta 'No cierres ni apagues el equipo: SIGPRO se abrirá solo.' $margen ($alto - $altoPie + 1) ($ancho - 2 * $margen - 180) ($altoPie - 2) 8.5 'Segoe UI' $c.texto $c.pie)
+  [void](Etiqueta 'Agropecuaria Santa Cruz' ($ancho - $margen - 180) ($alto - $altoPie + 1) 180 ($altoPie - 2) 8 'Segoe UI Semibold' $c.gris $c.pie 'MiddleRight')
 
   $form.ResumeLayout($false)
 
   $animacion = New-Object Windows.Forms.Timer
-  $animacion.Interval = 16
+  $animacion.Interval = 15
   $animacion.add_Tick({
-      $paso = [Math]::Max(2, [int]($pista.Width / 90))
-      $nx = $relleno.Left + $paso
+      $nx = $relleno.Left + [Math]::Max(3, [int]($pista.Width / 110))
       if ($nx -gt $pista.Width) { $nx = -$relleno.Width }
       $relleno.Left = $nx
     })
   $form.add_Shown({
-      $relleno.Width = [int]($pista.Width / 3)
+      $relleno.Width = [int]($pista.Width / 4)
       $animacion.Start()
       # Esquinas redondeadas de Windows 11 (en Windows 10 se ignora).
       try {
@@ -138,21 +223,16 @@ try {
   $form = $null
 }
 
-function Texto($t, $color = $null) {
+function Estado([int]$paso, [string]$tituloTxt, [string]$detalleTxt, [bool]$fallo = $false) {
   if (-not $form) { return }
-  $txt.Text = $t
-  if ($color) { $txt.ForeColor = $color }
+  $script:pasoActual = $paso
+  $script:fallo = $fallo
+  $titulo.Text = $tituloTxt
+  $titulo.ForeColor = if ($fallo) { $c.aviso } else { $c.titulo }
+  $detalle.Text = $detalleTxt
+  $form.Invalidate()
   [Windows.Forms.Application]::DoEvents()
 }
-function Paso([int]$n) {
-  if (-not $form) { return }
-  for ($i = 0; $i -lt $pasos.Count; $i++) {
-    $pasos[$i].ForeColor = if ($i + 1 -lt $n) { $c.blanco } elseif ($i + 1 -eq $n) { $c.verde } else { $c.tenue }
-    $pasos[$i].Text = if ($i + 1 -lt $n) { "✓  $($nombres[$i])" } else { "$($i + 1)  $($nombres[$i])" }
-  }
-  [Windows.Forms.Application]::DoEvents()
-}
-Paso 1
 # Espera hasta que $condicion se cumpla o pasen $segundos, sin congelar la ventana.
 function Esperar([double]$segundos, [scriptblock]$condicion, [int]$cadaMs = 1000) {
   $fin = (Get-Date).AddSeconds($segundos)
@@ -176,8 +256,7 @@ try {
   if (-not (Esperar 20 { -not (Get-Process -Name $proceso -ErrorAction SilentlyContinue) } 500)) {
     Log 'La app no terminó de cerrar en 20 s; la tarea la cierra al instalar.'
   }
-  Paso 2
-  Texto "Instalando la versión $($cfg.version)…"
+  Estado 2 'Instalando la actualización' "Instalando la versión $($cfg.version) de SIGPRO Operativo. Puede tardar hasta un minuto."
   schtasks.exe /Run /TN $cfg.tarea | Out-Null
   Log "Tarea disparada (schtasks $LASTEXITCODE)."
 
@@ -191,9 +270,8 @@ try {
 
   $res = $null
   try { $res = Get-Content -Raw $cfg.resultado -ErrorAction Stop | ConvertFrom-Json } catch {}
-  Paso 3
-  if ($res -and $res.ok) { Texto 'Actualización instalada. Abriendo SIGPRO…' }
-  else { Texto 'No se pudo instalar la actualización. Abriendo SIGPRO…' $c.aviso; Log "Instalación sin éxito: $($res.mensaje)" }
+  if ($res -and $res.ok) { Estado 3 'Actualización completada' 'Abriendo SIGPRO…' }
+  else { Estado 3 'No se pudo instalar la actualización' 'Se abrirá la versión actual de SIGPRO.' $true; Log "Instalación sin éxito: $($res.mensaje)" }
 
   # --- Reapertura ----------------------------------------------------------------------------------
   Log 'Reabriendo la app.'
