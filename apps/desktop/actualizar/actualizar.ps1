@@ -63,7 +63,12 @@ Log "Instalador verificado: $($exe.Name) ($version)"
 
 # --- Instalación silenciosa (NSIS). Sin --force-run: la app la reabre el usuario, no SYSTEM. ----
 Get-Process -Name 'SIGPRO Operativo' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-$p = Start-Process -FilePath $exe.FullName -ArgumentList '/S' -Wait -PassThru
+# Sin -Wait: en Windows PowerShell -Wait también espera a los procesos que deja el instalador
+# (registro de la tarea en segundo plano) y la app tardaba ~8 s más en volver a abrir.
+$p = Start-Process -FilePath $exe.FullName -ArgumentList '/S' -PassThru
+# Tomar el handle de una vez: sin eso Windows PowerShell puede dejar ExitCode vacío.
+$null = $p.Handle
+$p.WaitForExit()
 if ($p.ExitCode -ne 0) { Terminar $false "El instalador terminó con código $($p.ExitCode)." $version }
 Remove-Item $exe.FullName -Force -ErrorAction SilentlyContinue
 Terminar $true "Versión $version instalada." $version

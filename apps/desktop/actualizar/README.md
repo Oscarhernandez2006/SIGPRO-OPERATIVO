@@ -48,6 +48,13 @@ normal de electron-updater, que pide la contraseña una vez; a partir de esa ver
 - `resultado.json`: `{"ok":true,"version":"x.y.z",...}` de la última instalación.
 - `pendiente\`: debe quedar vacía; si hay un `.exe` ahí, la tarea no corrió.
 
+**Descarga diferencial.** electron-updater baja solo los bloques que cambian (~2 MB) usando como
+base `%LOCALAPPDATA%\@sigpro-operativodesktop-updater\installer.exe` (el instalador de la versión
+actual) y su `current.blockmap`. El instalador NSIS deja esa copia en el perfil de quien lo corre,
+y aquí lo corre SYSTEM, así que la app la repone al abrir (`sincronizarCacheInstalador` en
+`main.js`, marca `installer-version.txt`). Si en `updater.log` aparece *"Cannot download
+differentially, fallback to full download"*, esa copia no corresponde a la versión instalada.
+
 Registro de la app: `%APPDATA%\SIGPRO Operativo\updater.log`.
 
 ```powershell

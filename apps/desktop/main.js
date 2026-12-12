@@ -1357,6 +1357,41 @@ function actualizarAlAbrir(splash) {
   });
 }
 
+/**
+ * Deja en la caché de electron-updater (%LOCALAPPDATA%\<updaterCacheDirName>) el instalador de la
+ * versión que está corriendo, para que la próxima actualización baje solo los bloques que cambian
+ * (descarga diferencial, ~2 MB) en vez del instalador completo (~135 MB).
+ * Normalmente lo copia el propio instalador NSIS, pero como lo corre la tarea SYSTEM lo deja en el
+ * perfil de SYSTEM: la caché del usuario se quedaba con un installer.exe viejo, el diferencial
+ * fallaba por suma SHA-512 y se bajaba todo cada vez. Se toma de pending\ (lo que se descargó e
+ * instaló) junto con su blockmap.
+ */
+async function sincronizarCacheInstalador() {
+  if (process.platform !== 'win32' || !process.env.LOCALAPPDATA) return;
+  try {
+    let nombreCache = '@sigpro-operativodesktop-updater';
+    try {
+      const yml = fs.readFileSync(path.join(process.resourcesPath, 'app-update.yml'), 'utf8');
+      nombreCache = yml.match(/^updaterCacheDirName:\s*['"]?([^'"\r\n]+)/m)?.[1]?.trim() || nombreCache;
+    } catch {
+      // Sin app-update.yml se usa el nombre conocido.
+    }
+    const dir = path.join(process.env.LOCALAPPDATA, nombreCache);
+    const version = app.getVersion();
+    const marca = path.join(dir, 'installer-version.txt');
+    if (fs.existsSync(marca) && fs.readFileSync(marca, 'utf8').trim() === version) return;
+    const instalado = path.join(dir, 'pending', `SIGPRO-Operativo-Setup-${version}.exe`);
+    if (!fs.existsSync(instalado)) return;
+    await fs.promises.copyFile(instalado, path.join(dir, 'installer.exe'));
+    const blockmap = path.join(dir, 'pending', 'current.blockmap');
+    if (fs.existsSync(blockmap)) await fs.promises.copyFile(blockmap, path.join(dir, 'current.blockmap'));
+    fs.writeFileSync(marca, version);
+    logUpdater('INFO', `Caché del actualizador al día con la versión ${version} (descarga diferencial).`);
+  } catch (err) {
+    logUpdater('WARN', `No se pudo actualizar la caché del instalador: ${String(err?.message ?? err)}`);
+  }
+}
+
 async function arrancar() {
   if (!app.isPackaged) {
     createWindow();
@@ -1364,6 +1399,8 @@ async function arrancar() {
   }
   configurarUpdater();
   const splash = crearSplash();
+  // Antes de buscar: si la caché quedó con un instalador viejo, la descarga no sería diferencial.
+  await sincronizarCacheInstalador();
   const instalando = await actualizarAlAbrir(splash);
   if (instalando) return;
   createWindow();
