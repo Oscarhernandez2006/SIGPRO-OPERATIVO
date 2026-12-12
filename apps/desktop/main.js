@@ -1401,7 +1401,9 @@ async function arrancar() {
   const splash = crearSplash();
   // Antes de buscar: si la caché quedó con un instalador viejo, la descarga no sería diferencial.
   await sincronizarCacheInstalador();
-  const instalando = await actualizarAlAbrir(splash);
+  // Recién actualizada (la versión que corre es la que se acaba de instalar): no se vuelve a buscar
+  // al abrir, la revisión periódica se encarga.
+  const instalando = intentoReciente(app.getVersion()) ? false : await actualizarAlAbrir(splash);
   if (instalando) return;
   createWindow();
   if (!splash.isDestroyed()) splash.close();
