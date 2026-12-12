@@ -13,12 +13,18 @@ instala las versiones siguientes.
 2. **La app descarga la versión nueva** (electron-updater, GitHub Releases) como siempre.
 3. **Al instalar** (`instalarActualizacion` en `main.js`: botón *Instalar*, al abrir la app con una
    versión nueva, o al cerrar la app con una descargada) la app copia el `.exe` a `pendiente\`,
-   lanza un PowerShell oculto del usuario (con `cmd /c start`: lanzado como proceso *detached*
+   lanza un PowerShell del usuario (con `cmd /c start`: lanzado como proceso *detached*
    PowerShell muere al arrancar) que dispara la tarea, y se cierra.
+   - Cuando la app se vuelve a abrir sola (botón *Instalar* o al abrir), el ayudante es
+     `ayudante.ps1` (copiado a `%TEMP%\sigpro-actualizacion` con su `ayudante.json`): muestra la
+     ventana **"Actualizando SIGPRO…"** y la app solo se cierra cuando esa ventana ya está a la vista.
+     La ventana sigue ahí mientras se instala y se cierra cuando la versión nueva abre la suya, así
+     el operario nunca queda con la pantalla vacía sin saber si está cargando.
+   - Al cerrar la app con una versión descargada se instala sin ventana y sin reabrir.
 4. **La tarea** (`actualizar.ps1`) comprueba que el SHA-512 del instalador sea exactamente el que
    publica GitHub en `latest.yml` (si no, lo borra y no instala), lo ejecuta con `/S` y escribe
    `resultado.json`.
-5. El PowerShell del usuario ve `resultado.json` (o que la tarea terminó) y vuelve a abrir la app.
+5. El ayudante ve `resultado.json` (o que la tarea terminó) y vuelve a abrir la app.
 
 Si la tarea no existe (estación con una versión anterior a esta) o algo falla, se usa el camino
 normal de electron-updater, que pide la contraseña una vez; a partir de esa versión ya no la pide.

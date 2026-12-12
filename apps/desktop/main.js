@@ -1137,45 +1137,99 @@ async function instalarActualizacion(relanzar = true) {
     fs.copyFileSync(archivoDescargado, destino);
     fs.rmSync(path.join(dirActualizacion(), 'resultado.json'), { force: true });
     logUpdater('INFO', `Instalador copiado a ${destino}; disparando la tarea ${TAREA_ACTUALIZAR}${relanzar ? ' y relanzando al terminar' : ''}.`);
-    // Ayudante del lado del usuario: dispara la tarea, espera a que termine y vuelve a abrir la app.
-    const ayudanteLog = path.join(dirActualizacion(), 'ayudante.log').replace(/'/g, "''");
-    const script = [
-      `$t = '${TAREA_ACTUALIZAR}'`,
-      `$exe = '${process.execPath.replace(/'/g, "''")}'`,
-      `$res = '${path.join(dirActualizacion(), 'resultado.json').replace(/'/g, "''")}'`,
-      `$log = '${ayudanteLog}'`,
-      'function Log($m) { "$(Get-Date -Format \'yyyy-MM-dd HH:mm:ss\') $m" | Out-File -FilePath $log -Append -Encoding utf8 }',
-      'Start-Sleep -Seconds 2',
-      'schtasks.exe /Run /TN $t | Out-Null',
-      'Log "Tarea disparada (schtasks $LASTEXITCODE)."',
-      ...(relanzar
-        ? [
-            '$fin = (Get-Date).AddMinutes(10)',
-            '$gracia = (Get-Date).AddSeconds(30)',
-            // Espera a que la tarea escriba resultado.json; si en 30 s no arrancó (o ya no está corriendo) sigue adelante.
-            'do { Start-Sleep -Seconds 2; $estado = [string](Get-ScheduledTask -TaskName $t -ErrorAction SilentlyContinue).State } while (-not (Test-Path $res) -and ($estado -eq "Running" -or (Get-Date) -lt $gracia) -and (Get-Date) -lt $fin)',
-            'Start-Sleep -Seconds 1',
-            'Log "Reabriendo la app."',
-            'Start-Process -FilePath $exe',
-          ]
-        : []),
-    ].join('; ');
+    const ayudanteLog = path.join(dirActualizacion(), 'ayudante.log');
+    let listo = null;
+    let comando = null;
+    if (relanzar) {
+      try {
+        ({ comando, listo } = prepararAyudanteConVentana(ayudanteLog));
+      } catch (err) {
+        logUpdater('WARN', `Ayudante con ventana no disponible (${String(err?.message ?? err)}); se usa el ayudante sin ventana.`);
+      }
+    }
+    comando ??= comandoAyudanteSimple(relanzar, ayudanteLog);
     // PowerShell lanzado directamente como proceso "detached" (sin consola) muere al arrancar, y uno
     // normal muere con la app (Node lo ata a ella). `cmd /c start` le da su propia consola (oculta) y
-    // sobrevive al cierre; el script va codificado para que cmd no interprete | " ni paréntesis.
-    const codificado = Buffer.from(script, 'utf16le').toString('base64');
-    const hijo = spawn(
-      'cmd.exe',
-      [`/d /c start "" /min powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand ${codificado}`],
-      { detached: true, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true },
-    );
+    // sobrevive al cierre.
+    const hijo = spawn('cmd.exe', [`/d /c start "" /min ${comando}`], {
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: true,
+      windowsVerbatimArguments: true,
+    });
     hijo.unref();
     autoUpdater.autoInstallOnAppQuit = false;
+    // Se cierra cuando la ventana "Actualizando SIGPRO…" ya está a la vista (máximo 10 s), para que
+    // nunca quede la pantalla vacía entre el cierre y la reapertura.
+    if (listo) {
+      const hasta = Date.now() + 10_000;
+      while (Date.now() < hasta && !fs.existsSync(listo)) await new Promise((r) => setTimeout(r, 150));
+      if (!fs.existsSync(listo)) logUpdater('WARN', 'El ayudante no avisó a tiempo; la app se cierra igual.');
+    }
     app.quit();
   } catch (err) {
     logUpdater('ERROR', `No se pudo instalar sin UAC: ${String(err?.message ?? err)}; se usa electron-updater.`);
     autoUpdater.quitAndInstall(true, relanzar);
   }
+}
+
+/**
+ * Copia actualizar/ayudante.ps1 a %TEMP% con su configuración: muestra "Actualizando SIGPRO…"
+ * mientras la tarea instala y hasta que la versión nueva abre. Devuelve el comando y el archivo
+ * con el que avisa que su ventana ya está visible.
+ */
+function prepararAyudanteConVentana(ayudanteLog) {
+  const origen = path.join(process.resourcesPath, 'actualizar', 'ayudante.ps1');
+  const dir = path.join(app.getPath('temp'), 'sigpro-actualizacion');
+  fs.mkdirSync(dir, { recursive: true });
+  const listo = path.join(dir, 'ayudante-listo');
+  fs.rmSync(listo, { force: true });
+  // Con BOM: Windows PowerShell 5.1 lee como ANSI los .ps1 UTF-8 sin BOM (se dañan las tildes).
+  fs.writeFileSync(path.join(dir, 'ayudante.ps1'), '\ufeff' + fs.readFileSync(origen, 'utf8').replace(/^\ufeff/, ''), 'utf8');
+  fs.writeFileSync(
+    path.join(dir, 'ayudante.json'),
+    JSON.stringify({
+      exe: process.execPath,
+      version: updateState.version ?? '',
+      tarea: TAREA_ACTUALIZAR,
+      resultado: path.join(dirActualizacion(), 'resultado.json'),
+      listo,
+      log: ayudanteLog,
+    }),
+    'utf8',
+  );
+  return {
+    comando: `powershell.exe -NoProfile -NonInteractive -Sta -ExecutionPolicy Bypass -WindowStyle Hidden -File "${path.join(dir, 'ayudante.ps1')}"`,
+    listo,
+  };
+}
+
+/** Ayudante sin ventana (al cerrar la app, o si no se pudo preparar el de la ventana). */
+function comandoAyudanteSimple(relanzar, ayudanteLog) {
+  const script = [
+    `$t = '${TAREA_ACTUALIZAR}'`,
+    `$exe = '${process.execPath.replace(/'/g, "''")}'`,
+    `$res = '${path.join(dirActualizacion(), 'resultado.json').replace(/'/g, "''")}'`,
+    `$log = '${ayudanteLog.replace(/'/g, "''")}'`,
+    'function Log($m) { "$(Get-Date -Format \'yyyy-MM-dd HH:mm:ss\') $m" | Out-File -FilePath $log -Append -Encoding utf8 }',
+    'Start-Sleep -Seconds 2',
+    'schtasks.exe /Run /TN $t | Out-Null',
+    'Log "Tarea disparada (schtasks $LASTEXITCODE)."',
+    ...(relanzar
+      ? [
+          '$fin = (Get-Date).AddMinutes(10)',
+          '$gracia = (Get-Date).AddSeconds(30)',
+          // Espera a que la tarea escriba resultado.json; si en 30 s no arrancó (o ya no está corriendo) sigue adelante.
+          'do { Start-Sleep -Seconds 2; $estado = [string](Get-ScheduledTask -TaskName $t -ErrorAction SilentlyContinue).State } while (-not (Test-Path $res) -and ($estado -eq "Running" -or (Get-Date) -lt $gracia) -and (Get-Date) -lt $fin)',
+          'Start-Sleep -Seconds 1',
+          'Log "Reabriendo la app."',
+          'Start-Process -FilePath $exe',
+        ]
+      : []),
+  ].join('; ');
+  // Codificado para que cmd no interprete | " ni paréntesis.
+  const codificado = Buffer.from(script, 'utf16le').toString('base64');
+  return `powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand ${codificado}`;
 }
 
 /** Ventana pequeña que muestra el progreso de la actualización al abrir. */
