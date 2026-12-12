@@ -27,6 +27,36 @@ export class SacrificioService {
     return consecutivoBasesSemana(this.prisma, plantId, dates);
   }
 
+  /**
+   * Eventos tumbados el mismo día (fecha de la orden) con su turno diario.
+   * El turno lo asigna el Box por orden de sacrificio; para eventos sin
+   * `turnoDia` (anteriores) se calcula como antes, para no repetir números.
+   */
+  private async turnosDelDia(tx: Prisma.TransactionClient, plantId: string, date: Date) {
+    const eventos = await tx.ordenBeneficioEvento.findMany({
+      where: { ordenBeneficio: { plantId, deletedAt: null, date } },
+      select: {
+        id: true,
+        sequence: true,
+        turnoDia: true,
+        ordenBeneficioId: true,
+        pesoPielKg: true,
+        _count: { select: { canalPiezas: true } },
+        subproductos: {
+          where: { OR: [{ marcado: true }, { pesoKg: { not: null } }, { registradoAt: { not: null } }] },
+          select: { id: true },
+          take: 1,
+        },
+      },
+    });
+    const bases = await consecutivoBasesDia(tx, plantId, [date]);
+    return eventos.map((e) => ({
+      id: e.id,
+      turno: turnoDiario(e, bases.get(e.ordenBeneficioId)),
+      conDatos: e._count.canalPiezas > 0 || e.pesoPielKg != null || e.subproductos.length > 0,
+    }));
+  }
+
   /** NIT del catálogo Cliente para cada nombre de cliente (por concepto). */
   private async nitsPorCliente(clientes: string[]) {
     const nombres = [...new Set(clientes)];
@@ -182,8 +212,9 @@ export class SacrificioService {
    * Marca un animal de la orden como sacrificado. Se puede tumbar en cualquier
    * orden: `sequence` es el número del animal dentro de la orden (1, 2…) y queda como
    * identidad del animal en Pieles, Subproductos, Canal Caliente, etc. El
-   * operario escoge siempre el animal (`sequence`). Su turno diario es la base
-   * del día + ese número (orden de entrada), sin importar el orden de toque.
+   * operario escoge siempre el animal (`sequence`). Al caer, el Box le asigna el
+   * turno diario: el siguiente al último tumbado ese día (fecha de la orden),
+   * sin importar la orden ni la posición del animal en ella.
    */
   async stunNext(ctx: AuthContext, ordenBeneficioId: string, sequenceElegida: number) {
     await this.prisma.$transaction(async (tx) => {
@@ -245,8 +276,9 @@ export class SacrificioService {
         );
       }
       const sequence = sequenceElegida;
-      // Turno diario: base del día + No. del animal (orden de entrada), sin importar el orden de toque.
-      const turnoDia = turnoDiario({ sequence }, (await consecutivoBasesDia(tx, ctx.plantId, [ob.date])).get(ob.id));
+      // Turno diario: siguiente al mayor ya asignado ese día.
+      const delDia = await this.turnosDelDia(tx, ctx.plantId, ob.date);
+      const turnoDia = delDia.reduce((m, e) => Math.max(m, e.turno), 0) + 1;
       const evento = await tx.ordenBeneficioEvento.create({
         data: { ordenBeneficioId, sequence, turnoDia, operatorId: ctx.userId },
       });
@@ -371,6 +403,19 @@ export class SacrificioService {
       }
 
       await tx.ordenBeneficioEvento.delete({ where: { id: last.id } });
+
+      // El turno que tenía queda libre: los tumbados después ese día bajan un
+      // número para que la serie siga 1, 2, 3… Solo si ninguno de ellos tiene
+      // ya piel, canales o subproductos registrados con su turno; si los hay,
+      // conservan su número y el hueco se queda.
+      const delDia = await this.turnosDelDia(tx, ctx.plantId, ob.date);
+      const turnoLibre = turnoDiario(last, (await consecutivoBasesDia(tx, ctx.plantId, [ob.date])).get(ob.id));
+      const posteriores = delDia.filter((e) => e.turno > turnoLibre);
+      if (posteriores.length && posteriores.every((e) => !e.conDatos)) {
+        for (const e of posteriores) {
+          await tx.ordenBeneficioEvento.update({ where: { id: e.id }, data: { turnoDia: e.turno - 1 } });
+        }
+      }
     });
     return this.findOne(ctx, ordenBeneficioId);
   }

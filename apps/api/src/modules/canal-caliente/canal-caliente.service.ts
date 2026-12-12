@@ -194,7 +194,8 @@ export class CanalCalienteService {
       consecutivoBase: base,
       animalCount: o.animalCount,
       cerrada: o.canalCalienteCerradaAt != null,
-      animales: o.eventos.map((e) => {
+      // En el orden en que entraron: turno del día que asignó el Box al tumbarlos.
+      animales: [...o.eventos].sort((a, b) => turnoDiario(a, base) - turnoDiario(b, base) || a.sequence - b.sequence).map((e) => {
         const esperadas = piezasEsperadas(e.canalTipo);
         const byPieza = new Map(e.canalPiezas.map((p) => [p.pieza, p]));
         return {
