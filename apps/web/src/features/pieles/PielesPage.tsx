@@ -139,7 +139,7 @@ export function PielesPage() {
         onSuccess: (r) => {
           setConfirmarEdicion(null);
           cancelarEdicion();
-          flashNotice('success', `Piel del animal ${animal.consecutivo} corregida: ${kg(r.pesoAnteriorKg)} → ${kg(r.pesoKg)} kg.`);
+          flashNotice('success', `Piel del turno ${animal.consecutivo} corregida: ${kg(r.pesoAnteriorKg)} → ${kg(r.pesoKg)} kg.`);
         },
         onError: (err) => {
           setConfirmarEdicion(null);
@@ -210,7 +210,7 @@ export function PielesPage() {
         onSuccess: () => {
           setPeso('0.0');
           setSelectedEventoId(siguiente?.eventoId ?? null);
-          flashNotice('success', `Piel del animal ${actual.consecutivo} registrada: ${kg(valor)} kg.`);
+          flashNotice('success', `Piel del turno ${actual.consecutivo} registrada: ${kg(valor)} kg.`);
         },
         onError: (err) => {
           const msg = (err as { response?: { data?: { message?: string | string[] } } }).response?.data?.message;
@@ -333,7 +333,7 @@ export function PielesPage() {
         >
           <div className="space-y-4">
             <p className="text-base">
-              ¿Cambiar el peso de la piel del animal <b>{confirmarEdicion.animal.consecutivo}</b>?
+              ¿Cambiar el peso de la piel del turno <b>{confirmarEdicion.animal.consecutivo}</b>?
             </p>
             <div className="grid grid-cols-2 gap-3 text-center">
               <div className="rounded-lg border border-border bg-muted/40 px-3 py-2">
@@ -699,7 +699,7 @@ function PielesTab({
                   key={a.eventoId}
                   onClick={() => onSelectAnimal(a.eventoId)}
                   aria-pressed={activo}
-                  title={`Animal ${a.consecutivo} (cayó ${hora(a.stunnedAt)})`}
+                  title={`Turno ${a.consecutivo} (cayó ${hora(a.stunnedAt)})`}
                   className={cn(
                     'flex aspect-square flex-col items-center justify-center gap-1 rounded-xl border-2 transition-all active:scale-95',
                     activo
@@ -847,7 +847,7 @@ function PanelBascula({
       )}
       <div className="flex items-start justify-between gap-3">
         <div>
-          <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Animal</div>
+          <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Turno</div>
           {animal ? (
             <>
               <div className="text-4xl font-bold tabular-nums leading-tight sm:text-5xl">{animal.consecutivo}</div>

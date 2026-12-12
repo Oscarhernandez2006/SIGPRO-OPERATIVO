@@ -285,7 +285,8 @@ export class PielesService {
       caidos: o.eventos.length,
       pesados: o.eventos.filter((e) => e.pesoPielKg != null).length,
       cerrada: o.pielesCerradaAt != null,
-      animales: o.eventos.map((e) => ({
+      // En el orden en que entraron: turno del día que asignó el Box al tumbarlos.
+      animales: [...o.eventos].sort((a, b) => turnoDiario(a, base) - turnoDiario(b, base) || a.sequence - b.sequence).map((e) => ({
         eventoId: e.id,
         sequence: e.sequence,
         consecutivo: turnoDiario(e, base),

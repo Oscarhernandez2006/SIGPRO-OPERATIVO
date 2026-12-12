@@ -1004,8 +1004,8 @@ function CanalesTab({
       if (pieza !== falta.pieza) {
         onAlerta(
           pieza === 'canal'
-            ? `El animal ${cod} ya tiene la ${PIEZA_LABEL[pesada.pieza]} pesada: no puede ser canal completa. Falta la ${PIEZA_LABEL[falta.pieza]}.`
-            : `La ${PIEZA_LABEL[pieza]} del animal ${cod} ya fue pesada. Falta la ${PIEZA_LABEL[falta.pieza]}.`,
+            ? `El turno ${cod} ya tiene la ${PIEZA_LABEL[pesada.pieza]} pesada: no puede ser canal completa. Falta la ${PIEZA_LABEL[falta.pieza]}.`
+            : `La ${PIEZA_LABEL[pieza]} del turno ${cod} ya fue pesada. Falta la ${PIEZA_LABEL[falta.pieza]}.`,
         );
         return;
       }
@@ -1051,16 +1051,16 @@ function CanalesTab({
             <>Todas las piezas de la orden fueron pesadas.</>
           ) : incompleto ? (
             <>
-              Animal <b className="text-foreground">{incompleto.consecutivo}</b> — falta la{' '}
+              Turno <b className="text-foreground">{incompleto.consecutivo}</b> — falta la{' '}
               <b className="text-foreground">{PIEZA_LABEL[incompleto.piezas.find((p) => !p.pesado)!.pieza]}</b>
             </>
           ) : !animal.canalTipo ? (
             <>
-              Animal <b className="text-foreground">{animal.consecutivo}</b> — elegí el tipo de canal
+              Turno <b className="text-foreground">{animal.consecutivo}</b> — elegí el tipo de canal
             </>
           ) : (
             <>
-              Animal <b className="text-foreground">{animal.consecutivo}</b>
+              Turno <b className="text-foreground">{animal.consecutivo}</b>
             </>
           )}
           <span className="ml-2">
@@ -1214,7 +1214,7 @@ function AnimalesTab({
   function elegirTipo(t: CanalAnimalTipo) {
     if (tipoBloqueado && t !== tipoBloqueado) {
       onAlerta(
-        `La otra mitad del animal ${objetivoAnimal!.consecutivo} ya se marcó como ${CANAL_ANIMAL_TIPO_LABEL[tipoBloqueado]}: esta mitad debe ser igual.`,
+        `La otra mitad del turno ${objetivoAnimal!.consecutivo} ya se marcó como ${CANAL_ANIMAL_TIPO_LABEL[tipoBloqueado]}: esta mitad debe ser igual.`,
       );
       return;
     }
@@ -1373,7 +1373,7 @@ function AnimalesTab({
                   type="button"
                   onClick={() => onElegirAnimal(a.eventoId)}
                   aria-pressed={activo}
-                  title={`Animal ${a.consecutivo}`}
+                  title={`Turno ${a.consecutivo}`}
                   ref={activo ? (el) => el?.scrollIntoView({ block: 'nearest', inline: 'nearest' }) : undefined}
                   className={cn(
                     'flex h-20 w-24 shrink-0 flex-col items-center justify-center gap-0.5 rounded-xl border-2 leading-tight transition-all active:scale-95',
@@ -2096,7 +2096,7 @@ function FooterBascula({
     if (!yaPesada && !(Number.isFinite(valor) && valor > 0)) faltan.push('el peso');
     if (faltan.length) {
       const lista = faltan.length > 1 ? `${faltan.slice(0, -1).join(', ')} y ${faltan[faltan.length - 1]}` : faltan[0];
-      onAlerta(`Animal ${objetivo.animal.consecutivo}: falta ${lista}.`);
+      onAlerta(`Turno ${objetivo.animal.consecutivo}: falta ${lista}.`);
       return;
     }
     if (puedePesar) guardar(true);
@@ -2119,7 +2119,7 @@ function FooterBascula({
     <div className="scrollbar-app flex min-h-0 flex-col gap-4 overflow-auto rounded-xl border border-border bg-card p-4 shadow-sm sm:p-5">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Animal</div>
+          <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Turno</div>
           <div className="text-4xl font-bold tabular-nums leading-tight sm:text-5xl">{animalNo}</div>
           <div className="text-sm text-muted-foreground">{osNo}</div>
         </div>
