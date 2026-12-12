@@ -65,6 +65,17 @@ function TiendasSelector({
   }, [unica, seleccionada, onSelect]);
 
   if (tiendas.isLoading) return <LoaderCircle className="mx-auto my-3 size-5 animate-spin text-muted-foreground" />;
+  // Si la consulta falla (red o servidor) no es que el cliente no tenga tiendas: se dice y se reintenta.
+  if (tiendas.isError) {
+    return (
+      <p className="p-3 text-sm text-destructive">
+        No se pudieron cargar las tiendas del cliente (sin conexión con el servidor).{' '}
+        <button type="button" className="font-semibold underline" onClick={() => void tiendas.refetch()}>
+          Reintentar
+        </button>
+      </p>
+    );
+  }
   if (!activas.length) {
     return <p className="p-3 text-sm text-muted-foreground">El cliente no tiene tiendas activas (Administrativo → Clientes → Tiendas).</p>;
   }
