@@ -6,8 +6,6 @@ import {
   getSavedScaleBaud,
   getSavedScalePort,
   type LocalDeviceInfo,
-  type RustdeskConfig,
-  type RustdeskInfo,
 } from '@/lib/device';
 
 export const MAX_NUMERO_ESTACION = 9;
@@ -57,13 +55,6 @@ export interface DeviceContextValue {
   recargarEstaciones: () => Promise<void>;
   asignarNumeroEstacion: (numero: number, asignadoPor?: string) => Promise<void>;
   quitarNumeroEstacion: () => Promise<void>;
-  /** RustDesk de este equipo (ID para soporte remoto); null fuera de la app de escritorio. */
-  rustdesk: RustdeskInfo | null;
-  /**
-   * Pide al API la configuración de soporte remoto y, si la estación no la tiene aplicada, la
-   * aplica (requiere sesión: llamar desde dentro de la app). Devuelve el error si lo hubo.
-   */
-  sincronizarRustdesk: () => Promise<string | null>;
 }
 
 export const DeviceContext = createContext<DeviceContextValue>({
@@ -82,8 +73,6 @@ export const DeviceContext = createContext<DeviceContextValue>({
   recargarEstaciones: async () => {},
   asignarNumeroEstacion: async () => {},
   quitarNumeroEstacion: async () => {},
-  rustdesk: null,
-  sincronizarRustdesk: async () => null,
 });
 
 export function useDevice() {
@@ -120,8 +109,6 @@ export function resumenEquipo(info: LocalDeviceInfo | null) {
     redes: info.redes ?? null,
     zonaHoraria: info.zonaHoraria ?? null,
     horaEquipo: new Date().toISOString(),
-    // Soporte remoto: ID de RustDesk para conectarse a esta estación desde cualquier equipo.
-    rustdesk: info.rustdesk ? { id: info.rustdesk.id, version: info.rustdesk.version, servicio: info.rustdesk.servicio } : null,
     // Periféricos configurados en este equipo (para verlos desde otra estación).
     impresora: getSavedPrinterName(),
     bascula: { puerto: getSavedScalePort(), baud: getSavedScaleBaud() },
@@ -227,40 +214,6 @@ export function DeviceProvider({ children }: { children: React.ReactNode }) {
     await recargarEstaciones();
   }, [hostname, recargarEstaciones]);
 
-  // El ID de RustDesk vive dentro de `equipo` para que viaje en el latido; aquí se refresca
-  // cuando la tarea de la estación termina de aplicar la configuración.
-  const actualizarRustdesk = useCallback((info: RustdeskInfo | undefined) => {
-    if (!info) return;
-    setEquipo((e) => {
-      if (!e) return e;
-      // Con ID nuevo se vuelve a reportar enseguida para que se vea desde las otras estaciones.
-      if (e.rustdesk?.id !== info.id) reportado.current = false;
-      return { ...e, rustdesk: info };
-    });
-  }, []);
-
-  const sincronizarRustdesk = useCallback(async (): Promise<string | null> => {
-    const puente = typeof window !== 'undefined' ? window.frigoDesktop : undefined;
-    if (!puente?.aplicarRustdesk) return null;
-    try {
-      const { data } = await api.get<({ configurado: true } & RustdeskConfig) | { configurado: false }>('/estaciones/rustdesk');
-      if (!data.configurado) return null;
-      const r = await puente.aplicarRustdesk({ servidor: data.servidor, clave: data.clave, password: data.password, hash: data.hash });
-      actualizarRustdesk(r.info);
-      return r.ok ? null : (r.error ?? 'No se pudo aplicar la configuración de RustDesk.');
-    } catch (err) {
-      return err instanceof Error ? err.message : 'No se pudo consultar la configuración de RustDesk.';
-    }
-  }, [actualizarRustdesk]);
-
-  // Si al arrancar el servicio de RustDesk aún no tenía ID, se vuelve a preguntar un rato después.
-  useEffect(() => {
-    const puente = typeof window !== 'undefined' ? window.frigoDesktop : undefined;
-    if (!equipo || !puente?.getRustdeskInfo || !equipo.rustdesk?.instalado || equipo.rustdesk.id) return;
-    const timer = setTimeout(() => void puente.getRustdeskInfo?.().then(actualizarRustdesk).catch(() => {}), 45_000);
-    return () => clearTimeout(timer);
-  }, [equipo, actualizarRustdesk]);
-
   const value = useMemo<DeviceContextValue>(() => {
     const numero = registro?.mia?.numero ?? 0;
     const cargando = !listo || (registro === null && !errorRegistro);
@@ -280,10 +233,8 @@ export function DeviceProvider({ children }: { children: React.ReactNode }) {
       recargarEstaciones,
       asignarNumeroEstacion,
       quitarNumeroEstacion,
-      rustdesk: equipo?.rustdesk ?? null,
-      sincronizarRustdesk,
     };
-  }, [hostname, mac, equipo, listo, registro, desfaseMs, errorRegistro, recargarEstaciones, asignarNumeroEstacion, quitarNumeroEstacion, sincronizarRustdesk]);
+  }, [hostname, mac, equipo, listo, registro, desfaseMs, errorRegistro, recargarEstaciones, asignarNumeroEstacion, quitarNumeroEstacion]);
 
   return <DeviceContext.Provider value={value}>{children}</DeviceContext.Provider>;
 }

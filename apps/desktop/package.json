@@ -10,12 +10,11 @@
   "scripts": {
     "dev": "electron .",
     "copy:web": "node copy-web.js",
-    "fetch:rustdesk": "node fetch-rustdesk.js",
-    "prepack": "node fetch-rustdesk.js && node copy-web.js",
+    "prepack": "node copy-web.js",
     "pack": "electron-builder --dir",
-    "predist": "node fetch-rustdesk.js && node copy-web.js",
+    "predist": "node copy-web.js",
     "dist": "electron-builder",
-    "dist:publish": "node fetch-rustdesk.js && node copy-web.js && electron-builder --win --publish always"
+    "dist:publish": "node copy-web.js && electron-builder --win --publish always"
   },
   "devDependencies": {
     "electron": "^45.6.1",
@@ -44,15 +43,6 @@
       "print-raw-worker.ps1"
     ],
     "extraResources": [
-      {
-        "from": "rustdesk",
-        "to": "rustdesk",
-        "filter": [
-          "**/*",
-          "!.gitignore",
-          "!*.part"
-        ]
-      },
       {
         "from": "actualizar",
         "to": "actualizar"

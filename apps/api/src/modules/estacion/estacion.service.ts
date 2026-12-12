@@ -1,7 +1,5 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
-import { createHash } from 'node:crypto';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AsignarNumeroEstacionDto, ReporteEquipoDto } from './estacion.dto';
 
@@ -23,25 +21,7 @@ const select = {
  */
 @Injectable()
 export class EstacionService {
-  constructor(
-    private readonly prisma: PrismaService,
-    private readonly config: ConfigService,
-  ) {}
-
-  /**
-   * Configuración de RustDesk (soporte remoto) que cada estación aplica sola al entrar: servidor
-   * propio, su clave pública y la contraseña permanente. Vive en el .env del API para no
-   * embeberla en el instalador (público) y poder rotarla sin tocar las estaciones. El hash
-   * permite a la app saber si ya la tiene aplicada sin comparar secretos.
-   */
-  rustdeskConfig() {
-    const servidor = this.config.get<string>('RUSTDESK_SERVIDOR')?.trim() ?? '';
-    const clave = this.config.get<string>('RUSTDESK_CLAVE')?.trim() ?? '';
-    const password = this.config.get<string>('RUSTDESK_PASSWORD')?.trim() ?? '';
-    if (!servidor || !clave || !password) return { configurado: false as const };
-    const hash = createHash('sha256').update(`${servidor}\n${clave}\n${password}`).digest('hex').slice(0, 16);
-    return { configurado: true as const, servidor, clave, password, hash };
-  }
+  constructor(private readonly prisma: PrismaService) {}
 
   private async plantId() {
     const plant = await this.prisma.plant.findFirst({ where: { active: true }, select: { id: true } });

@@ -27,23 +27,6 @@ export interface LocalDeviceInfo {
   pantallas?: { ancho: number; alto: number; escala: number; principal: boolean; tactil: boolean }[];
   zonaHoraria?: string;
   horaEquipo?: string;
-  /** RustDesk instalado en la estación (soporte remoto). */
-  rustdesk?: RustdeskInfo;
-}
-
-export interface RustdeskInfo {
-  instalado: boolean;
-  /** ID que se escribe en el cliente RustDesk para conectarse; null si no está instalado o el servicio aún arranca. */
-  id: string | null;
-  version: string | null;
-  /** Estado del servicio de Windows ("Running", "Stopped"…). */
-  servicio: string | null;
-}
-
-/** ID de RustDesk agrupado de a 3 (123 456 789), como lo muestra el propio cliente. */
-export function fmtRustdeskId(id: string | null | undefined) {
-  if (!id) return null;
-  return /^\d{9,}$/.test(id) ? id.replace(/(\d{3})(?=\d)/g, '$1 ') : id;
 }
 
 export interface ScaleReadResult {
@@ -162,28 +145,9 @@ export interface UpdateState {
 /** Modo de la ventana de escritorio: 'login' (ventana centrada) o 'app' (maximizada). */
 export type WindowMode = 'login' | 'app';
 
-/** Configuración de soporte remoto que entrega el API y la estación aplica sola. */
-export interface RustdeskConfig {
-  servidor: string;
-  clave: string;
-  password: string;
-  /** Resumen de la configuración: la estación guarda el último aplicado para no repetir. */
-  hash: string;
-}
-
-export interface RustdeskAplicarResult {
-  ok: boolean;
-  /** Ya estaba aplicada esta misma configuración. */
-  yaEstaba?: boolean;
-  error?: string;
-  info?: RustdeskInfo;
-}
-
 /** Puente expuesto por la app de escritorio (Electron) vía preload. */
 interface FrigoDesktopBridge {
   getDeviceInfo: () => Promise<LocalDeviceInfo>;
-  getRustdeskInfo?: () => Promise<RustdeskInfo>;
-  aplicarRustdesk?: (config: RustdeskConfig) => Promise<RustdeskAplicarResult>;
   getStationConfig?: () => Promise<ConfigEstacion>;
   setStationConfig?: (cambios: Partial<Record<keyof ConfigEstacion, string | number | null>>) => Promise<ConfigEstacion>;
   openKeyboard?: () => Promise<{ ok: boolean }>;

@@ -1,5 +1,4 @@
-import { Body, Controller, Delete, Get, Post, Put, Query, UseGuards } from '@nestjs/common';
-import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { Body, Controller, Delete, Get, Post, Put, Query } from '@nestjs/common';
 import { AsignarNumeroEstacionDto, EquipoDto, ReporteEquipoDto } from './estacion.dto';
 import { EstacionService } from './estacion.service';
 
@@ -11,13 +10,6 @@ export class EstacionController {
   @Get()
   estado(@Query('equipo') equipo?: string) {
     return this.service.estado(equipo);
-  }
-
-  /** Única ruta con sesión: entrega la clave del servidor y la contraseña de soporte remoto. */
-  @UseGuards(JwtAuthGuard)
-  @Get('rustdesk')
-  rustdesk() {
-    return this.service.rustdeskConfig();
   }
 
   @Put('numero')

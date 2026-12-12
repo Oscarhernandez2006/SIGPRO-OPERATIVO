@@ -35,7 +35,6 @@ Misma base que PLANTA (pnpm monorepo):
 | `apps/desktop` | Electron: envuelve el build de `apps/web`, expone báscula serial, impresión RAW (ZPL), teclado táctil y auto-update vía `window.frigoDesktop`. |
 | `packages/database` | Schema Prisma y migraciones (copia del de PLANTA: la BD es compartida). |
 | `packages/shared` | Enums/tipos compartidos entre API y web. |
-| `ops/rustdesk` | Soporte remoto a las estaciones: servidor RustDesk propio (docker-compose para la VM de la nube), documentación del flujo automático (el instalador de SIGPRO instala RustDesk y la app aplica la configuración del `.env` del API) y script manual de respaldo. Ver `ops/rustdesk/README.md`. |
 
 ## Puesta en marcha
 

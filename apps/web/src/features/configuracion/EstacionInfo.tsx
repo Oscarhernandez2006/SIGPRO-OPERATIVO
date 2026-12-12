@@ -22,7 +22,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { API_BASE_URL, api } from '@/lib/api';
-import { fmtRustdeskId, getSavedPrinterName, getSavedScaleBaud, getSavedScalePort, type LocalDeviceInfo, type RustdeskInfo } from '@/lib/device';
+import { getSavedPrinterName, getSavedScaleBaud, getSavedScalePort, type LocalDeviceInfo } from '@/lib/device';
 import { cn } from '@/lib/utils';
 import { ENCENDIDA_HASTA_MS, numeroDeNombre, useDevice, type EstacionRegistrada, type InfoReporte } from '@/features/device/device-context';
 
@@ -30,26 +30,6 @@ import { ENCENDIDA_HASTA_MS, numeroDeNombre, useDevice, type EstacionRegistrada,
 
 const fmtFecha = (iso: string | null | undefined) =>
   iso ? new Date(iso).toLocaleString('es-CO', { dateStyle: 'short', timeStyle: 'medium' }) : '—';
-
-/** RustDesk que reportó una estación (lo que viaja en Estacion.info.rustdesk). */
-type RustdeskReporte = Pick<RustdeskInfo, 'id' | 'version' | 'servicio'> | null | undefined;
-/** undefined = la estación reporta con una app antigua que aún no manda el dato; null = sin RustDesk. */
-const rustdeskDe = (i: InfoReporte) => i.rustdesk as RustdeskReporte;
-
-/** Solo el ID (o un estado corto) para cabeceras y tablas. */
-function rustdeskIdCorto(r: RustdeskReporte | RustdeskInfo | null | undefined) {
-  if (r === undefined) return '—';
-  if (r === null || ('instalado' in r && !r.instalado)) return 'no instalado';
-  return fmtRustdeskId(r.id) ?? 'sin ID aún';
-}
-
-/** Texto corto del estado de RustDesk para fichas e informes. */
-function rustdeskTexto(r: RustdeskReporte | RustdeskInfo | null | undefined, reporto: boolean) {
-  if (r === undefined) return reporto ? 'Sin dato (app de escritorio antigua)' : '—';
-  if (r === null || ('instalado' in r && !r.instalado)) return 'No instalado';
-  if (!r.id) return r.servicio && r.servicio !== 'Running' ? `Instalado · servicio ${r.servicio}` : 'Instalado · sin ID aún';
-  return `${fmtRustdeskId(r.id)}${r.version ? ` · v${r.version}` : ''}${r.servicio && r.servicio !== 'Running' ? ` · servicio ${r.servicio}` : ''}`;
-}
 
 function haceCuanto(iso: string | null | undefined) {
   if (!iso) return 'nunca';
@@ -148,7 +128,6 @@ export function EstacionResumen({ autorizadoPor }: { autorizadoPor?: { fullName:
             <Dato label="Equipo (PC)">{hostname ?? '—'}</Dato>
             <Dato label="IP" mono>{equipo?.ip ?? registro?.ip ?? '—'}</Dato>
             <Dato label="MAC" mono>{equipo?.primaryMac ?? registro?.mac ?? '—'}</Dato>
-            <Dato label="ID RustDesk" mono>{equipo ? rustdeskIdCorto(equipo.rustdesk) : rustdeskIdCorto(rustdeskDe((registro?.info ?? {}) as InfoReporte))}</Dato>
             <Dato label="Número asignado por">{registro?.asignadoPor ?? (numeroEstacion ? 'Registro inicial' : '—')}</Dato>
           </dl>
         </div>
@@ -318,7 +297,6 @@ export function InfoEquipo() {
         <Dato label="Motor (Electron / Chrome)">{equipo.app ? `${equipo.app.electron} / ${equipo.app.chrome}` : '—'}</Dato>
         <Dato label="Impresora fija">{getSavedPrinterName() ?? 'Sin fijar'}</Dato>
         <Dato label="Báscula fija">{getSavedScalePort() ? `${getSavedScalePort()}${getSavedScaleBaud() ? ` · ${getSavedScaleBaud()} bd` : ''}` : 'Automática'}</Dato>
-        <Dato label="RustDesk (soporte remoto)" mono>{rustdeskTexto(equipo.rustdesk, true)}</Dato>
       </dl>
       {equipo.redes && equipo.redes.length > 0 && (
         <div>
@@ -547,7 +525,6 @@ export function EstacionRemotaDetalle({ estacion: e }: { estacion: EstacionRegis
               <Dato label="Equipo (PC)">{e.equipo}</Dato>
               <Dato label="IP" mono>{e.ip ?? '—'}</Dato>
               <Dato label="MAC" mono>{e.mac ?? '—'}</Dato>
-              <Dato label="ID RustDesk" mono>{rustdeskIdCorto(rustdeskDe(i))}</Dato>
               <Dato label="Número asignado por">{e.asignadoPor ?? 'Registro inicial'}</Dato>
             </dl>
           </div>
@@ -650,7 +627,6 @@ export function EstacionesPlanta({ onSeleccionar }: { onSeleccionar?: (numero: n
               <th className="px-3 py-2">Equipo</th>
               <th className="px-3 py-2">IP</th>
               <th className="px-3 py-2">MAC</th>
-              <th className="px-3 py-2">RustDesk</th>
               <th className="px-3 py-2">App</th>
               <th className="px-3 py-2">Usuario / SO</th>
               <th className="px-3 py-2">Asignado por</th>
@@ -693,9 +669,6 @@ export function EstacionesPlanta({ onSeleccionar }: { onSeleccionar?: (numero: n
                   </td>
                   <td className="px-3 py-2 font-mono">{e.ip ?? '—'}</td>
                   <td className="px-3 py-2 font-mono text-muted-foreground">{e.mac ?? '—'}</td>
-                  <td className={cn('px-3 py-2 font-mono', !rustdeskDe(i)?.id && 'text-muted-foreground')} title={rustdeskTexto(rustdeskDe(i), !!e.ultimoReporte)}>
-                    {rustdeskIdCorto(rustdeskDe(i))}
-                  </td>
                   <td className="px-3 py-2">{(i.appVersion as string | null) ?? '—'}</td>
                   <td className="px-3 py-2 text-muted-foreground">{[i.usuario as string | null, so].filter(Boolean).join(' · ') || '—'}</td>
                   <td className="px-3 py-2 text-muted-foreground">{e.asignadoPor ?? '—'}</td>
@@ -728,7 +701,6 @@ export function informeTexto(d: {
     `Estación: ${d.estacion ?? '—'} (número ${d.numero || 'sin asignar'})`,
     `Equipo: ${d.hostname ?? '—'}`,
     `IP: ${e?.ip ?? d.registro?.ip ?? '—'} · MAC: ${e?.primaryMac ?? d.registro?.mac ?? '—'}`,
-    `RustDesk: ${e ? rustdeskTexto(e.rustdesk, true) : rustdeskTexto(rustdeskDe((d.registro?.info ?? {}) as InfoReporte), !!d.registro?.ultimoReporte)}`,
     `Servidor API: ${API_BASE_URL}`,
     `Número asignado por: ${d.registro?.asignadoPor ?? '—'} · Último reporte: ${fmtFecha(d.registro?.ultimoReporte)}`,
   ];

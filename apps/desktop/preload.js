@@ -3,9 +3,6 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('frigoDesktop', {
   getDeviceInfo: () => ipcRenderer.invoke('device:get-info'),
-  // Soporte remoto (RustDesk): ID actual y aplicación de la configuración que entrega el API.
-  getRustdeskInfo: () => ipcRenderer.invoke('rustdesk:info'),
-  aplicarRustdesk: (config) => ipcRenderer.invoke('rustdesk:aplicar-config', config),
   getStationConfig: () => ipcRenderer.invoke('config:get'),
   setStationConfig: (cambios) => ipcRenderer.invoke('config:set', cambios),
   openKeyboard: () => ipcRenderer.invoke('keyboard:open'),

@@ -1,9 +1,9 @@
 import { Activity, useEffect, useRef, useState, type ReactNode } from 'react';
 import '@fontsource/montserrat/800.css';
 import { Navigate, useLocation, useNavigate, useOutlet } from 'react-router-dom';
-import { Home, LogOut, MonitorSmartphone, ScreenShare } from 'lucide-react';
+import { Home, LogOut, MonitorSmartphone } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { fmtRustdeskId, setWindowMode } from '@/lib/device';
+import { setWindowMode } from '@/lib/device';
 import logoSantaCruz from '@/assets/logo-santacruz.png';
 import { useAuth } from '@/features/auth/auth-context';
 import { useDevice } from '@/features/device/device-context';
@@ -24,24 +24,12 @@ function initials(name: string) {
 
 export function AppShell() {
   const { user, logout } = useAuth();
-  const { hostname, estacion: nombreEstacion, rustdesk, sincronizarRustdesk } = useDevice();
+  const { hostname, estacion: nombreEstacion } = useDevice();
   const location = useLocation();
   const navigate = useNavigate();
   const area = user ? (ROL_LABEL[user.role] ?? user.role) : '';
   const estacion = nombreEstacion ?? hostname ?? 'Estación sin nombre';
   const { estado: actualizacion, version: versionApp } = useActualizacion();
-  const rustdeskId = fmtRustdeskId(rustdesk?.id);
-
-  // Con sesión abierta la estación aplica sola la configuración de soporte remoto del API
-  // (y la vuelve a revisar cada media hora por si se rotó la contraseña).
-  const userId = user?.id;
-  useEffect(() => {
-    if (!userId) return;
-    const correr = () => void sincronizarRustdesk();
-    correr();
-    const timer = setInterval(correr, 30 * 60_000);
-    return () => clearInterval(timer);
-  }, [userId, sincronizarRustdesk]);
 
   const grupos = useModulosPermitidos();
   const modulos = grupos.flatMap((g) => g.items);
@@ -109,18 +97,7 @@ export function AppShell() {
           </div>
         )}
 
-        {/* ID de RustDesk, centrado en el espacio libre y grande para dictarlo a soporte. */}
-        {rustdeskId && (
-          <div
-            className="mx-auto hidden h-9 items-center gap-2 rounded-lg border border-border bg-muted/60 px-3 sm:flex"
-            title="ID de RustDesk de esta estación: dáselo a soporte para que entre de forma remota"
-          >
-            <ScreenShare className="size-5 shrink-0 text-muted-foreground" />
-            <span className="font-mono text-lg font-bold tabular-nums tracking-wide lg:text-xl">{rustdeskId}</span>
-          </div>
-        )}
-
-        <div className={cn('flex shrink-0 items-center gap-1.5 sm:gap-3', !rustdeskId && 'ml-auto')}>
+        <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-3">
           <div className="hidden max-w-60 lg:block">
             <AvisoActualizacion estado={actualizacion} />
           </div>
