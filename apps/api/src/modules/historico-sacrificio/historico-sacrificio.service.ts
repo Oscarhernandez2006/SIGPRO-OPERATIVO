@@ -67,7 +67,7 @@ export class HistoricoSacrificioService {
         select: { [campo]: true },
         orderBy: { [campo]: 'asc' },
       });
-      out[campo] = rows.map((r) => (r as Record<string, string>)[campo]);
+      out[campo] = rows.map((r) => (r as unknown as Record<string, string>)[campo]);
     }
     const lote = await this.prisma.historicoBeneficio.aggregate({
       _max: { lote: true },

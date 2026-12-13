@@ -532,9 +532,12 @@ function OrdenesVista({
   const prioridad: Record<EstadoKey, number> = { proceso: 0, pendiente: 1, cerrar: 2 };
   const visibles = buscadas
     .filter((o) => !filtroEstado || estadoOrden(o).key === filtroEstado)
+    // Dentro de cada estado, primero la posición planeada del día (Registrar OB) y luego el número de OB.
     .sort(
       (a, b) =>
-        prioridad[estadoOrden(a).key] - prioridad[estadoOrden(b).key] || a.reference - b.reference,
+        prioridad[estadoOrden(a).key] - prioridad[estadoOrden(b).key] ||
+        (a.ordenDia ?? 9999) - (b.ordenDia ?? 9999) ||
+        a.reference - b.reference,
     );
 
   return (
@@ -634,8 +637,11 @@ function OrdenesVista({
                   >
                     {/* Orden, cliente y estado */}
                     <div className="flex items-start gap-3">
-                      <span className="rounded-lg bg-primary/10 px-3 py-1.5 text-2xl font-bold tabular-nums text-primary">
-                        {formatOB(o.reference)}
+                      <span className="flex flex-col items-center gap-1">
+                        <span className="rounded-lg bg-primary/10 px-3 py-1.5 text-2xl font-bold tabular-nums text-primary">
+                          {formatOB(o.reference)}
+                        </span>
+                        {o.ordenDia != null && <PosicionDia n={o.ordenDia} />}
                       </span>
                       <div className="min-w-0 flex-1">
                         <div className="truncate text-lg font-bold uppercase">{o.cliente}</div>
@@ -657,6 +663,7 @@ function OrdenesVista({
                       </Dato>
                       <Dato label="Lote">{o.lotes.join(', ') || '—'}</Dato>
                       <Dato label={o.corrales.length > 1 ? 'Corrales' : 'Corral'}>{o.corrales.join(', ') || '—'}</Dato>
+                      {o.corralSalida && <Dato label="Sale por">{o.corralSalida}</Dato>}
                     </div>
 
                     {/* Animales */}
@@ -700,6 +707,18 @@ function OrdenesVista({
   );
 }
 
+/** Posición prevista de sacrificio en el día, definida en el administrativo (Registrar OB → Órdenes del día). */
+function PosicionDia({ n }: { n: number }) {
+  return (
+    <span
+      title={`Posición ${n} en el plan del día`}
+      className="flex size-8 shrink-0 items-center justify-center rounded-full bg-amber-400 text-sm font-black tabular-nums text-amber-950 ring-2 ring-amber-200"
+    >
+      {n}
+    </span>
+  );
+}
+
 function ListaOrdenes({
   ordenes,
   selectedId,
@@ -732,6 +751,7 @@ function ListaOrdenes({
               o.clienteNit ? `NIT ${o.clienteNit}` : null,
               o.lotes.length ? `Lote ${o.lotes.join(', ')}` : null,
               o.corrales.length ? `Corral ${o.corrales.join(', ')}` : null,
+              o.corralSalida ? `Sale por ${o.corralSalida}` : null,
               o.cabezasPatas ? 'Cabeza y patas' : null,
             ]
               .filter(Boolean)
@@ -745,11 +765,15 @@ function ListaOrdenes({
               >
                 <TD className="relative py-2">
                   <span className={cn('absolute inset-y-0 left-0 w-1', estado.barra)} />
-                  <span className="text-lg font-bold tabular-nums text-primary">{formatOB(o.reference)}</span>
+                  <span className="flex items-center gap-2">
+                    {o.ordenDia != null && <PosicionDia n={o.ordenDia} />}
+                    <span className="text-lg font-bold tabular-nums text-primary">{formatOB(o.reference)}</span>
+                  </span>
                 </TD>
                 <TD className="max-w-80 py-2">
                   <div className="truncate text-base font-semibold uppercase">{o.cliente}</div>
                   {o.cabezasPatas && <div className="text-xs font-medium text-sky-700">Cabeza y patas</div>}
+                  {o.corralSalida && <div className="text-xs text-muted-foreground">Sale por corral {o.corralSalida}</div>}
                 </TD>
                 <TD className="py-2">
                   <div className="text-base font-medium tabular-nums">

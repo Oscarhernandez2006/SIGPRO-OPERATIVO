@@ -140,6 +140,9 @@ export class SacrificioService {
         status: r.status,
         insensibilizados: r._count.eventos,
         cabezasPatas: r.cabezasPatas,
+        // Planeación del día hecha en el administrativo (Registrar OB): posición prevista y corral de salida.
+        ordenDia: r.ordenDia,
+        corralSalida: r.corralSalida,
         bcReferencias: bcs,
         bpReferencias: unicos(r.animales.map((a) => a.bpReference)).sort((a, b) => a - b),
         lotes: unicos(bcs.map((b) => lotePorBc.get(b))),

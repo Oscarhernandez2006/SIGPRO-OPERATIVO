@@ -24,6 +24,9 @@ export interface SacrificioOrderResumen extends SacrificioOrder {
   lotes: string[];
   corrales: string[];
   tipos: { tipo: string; cantidad: number }[];
+  /** Planeación del día (administrativo → Registrar OB): posición prevista de sacrificio y corral de salida. */
+  ordenDia: number | null;
+  corralSalida: string | null;
 }
 
 export interface SacrificioEvento {
