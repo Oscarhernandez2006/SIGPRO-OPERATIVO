@@ -10,6 +10,7 @@ import { asegurarModulo, MODULO_ETIQUETAS } from '../../common/auth/modulos';
 import { parseCanalBarcode } from '../../common/canal-barcode';
 import type { AuthContext } from '../../common/auth/auth-context';
 import { plantDateOnly } from '../../common/plant-date';
+import { esFantasma, nombreVisible } from '../../common/fantasma';
 import { SUBPRODUCTO_ITEM_BY_TIPO } from '../subproductos/subproducto-items';
 import { peorSemaforo, semaforoCanal, semaforoVencimiento, type Semaforo } from './semaforo';
 import { codigoRemision } from '../canal-dispatch-order/remision.service';
@@ -1797,10 +1798,12 @@ export class InventariosService {
     }
     const usuarios = await this.prisma.appUser.findMany({
       where: { id: { in: [...ids] } },
-      select: { id: true, fullName: true },
+      select: { id: true, fullName: true, role: true },
     });
-    const nombre = new Map(usuarios.map((u) => [u.id, u.fullName]));
+    const nombre = new Map(usuarios.map((u) => [u.id, nombreVisible(u)]));
     const quien = (id: string | null | undefined) => (id ? (nombre.get(id) ?? '—') : null);
+    // Las correcciones del desarrollador (mantenimiento) no se listan.
+    const fantasmas = new Set(usuarios.filter((u) => esFantasma(u)).map((u) => u.id));
     const num = (d: { toString(): string } | null | undefined) => (d == null ? null : Number(d));
     const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
     const dia = (d: Date) => d.toISOString().slice(0, 10);
@@ -1891,7 +1894,7 @@ export class InventariosService {
             kg: num(e.pesoPielKg),
             at: iso(e.pieladoAt),
             operario: quien(e.pielOperatorId),
-            ediciones: e.pielEdiciones.map((x) => ({
+            ediciones: e.pielEdiciones.filter((x) => !fantasmas.has(x.editedById)).map((x) => ({
               pesoAnteriorKg: Number(x.pesoAnteriorKg),
               pesoNuevoKg: Number(x.pesoNuevoKg),
               at: x.editedAt.toISOString(),
@@ -1910,7 +1913,7 @@ export class InventariosService {
         bodega: p.bodega,
         destino: p.destino,
         observaciones: p.observaciones,
-        ediciones: p.ediciones.map((x) => ({
+        ediciones: p.ediciones.filter((x) => !fantasmas.has(x.editedById)).map((x) => ({
           pesoAnteriorKg: Number(x.pesoAnteriorKg),
           pesoNuevoKg: Number(x.pesoNuevoKg),
           destinoAnterior: x.destinoAnterior,

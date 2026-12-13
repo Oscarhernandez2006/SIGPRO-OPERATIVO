@@ -9,6 +9,7 @@ import type { AuthContext } from '../../common/auth/auth-context';
 import { RegistrarPielDto } from './dto/registrar-piel.dto';
 import { RegistrarLoteDto } from './dto/registrar-lote.dto';
 import { plantDateOnly } from '../../common/plant-date';
+import { esFantasma, nombreVisible } from '../../common/fantasma';
 import { HistoricoBeneficioSync } from '../historico-sacrificio/historico-beneficio.sync';
 
 function dateOnly(value?: string) {
@@ -103,10 +104,13 @@ export class PielesService {
     const users = operatorIds.length
       ? await this.prisma.appUser.findMany({
           where: { id: { in: operatorIds } },
-          select: { id: true, fullName: true },
+          select: { id: true, fullName: true, role: true },
         })
       : [];
-    const nameById = new Map(users.map((u) => [u.id, u.fullName]));
+    const nameById = new Map(users.map((u) => [u.id, nombreVisible(u)]));
+    // Las correcciones del desarrollador (mantenimiento) no cuentan ni se muestran.
+    const fantasmas = new Set(users.filter((u) => esFantasma(u)).map((u) => u.id));
+    const visibles = <T extends { editedById: string }>(e: { pielEdiciones: T[] }) => e.pielEdiciones.filter((x) => !fantasmas.has(x.editedById));
     const fechas = [...new Set(evts.map((e) => e.ordenBeneficio.date.getTime()))].map(
       (t) => new Date(t),
     );
@@ -248,7 +252,7 @@ export class PielesService {
       include: {
         eventos: {
           orderBy: { sequence: 'asc' },
-          include: { pielEdiciones: { orderBy: { editedAt: 'desc' }, take: 1 }, _count: { select: { pielEdiciones: true } } },
+          include: { pielEdiciones: { orderBy: { editedAt: 'desc' } } },
         },
         animales: { where: { deletedAt: null }, select: { ordenSequence: true, tipoAnimal: true } },
       },
@@ -262,17 +266,20 @@ export class PielesService {
     const operatorIds = [
       ...new Set(
         o.eventos
-          .flatMap((e) => [e.pielOperatorId, e.pielEdiciones[0]?.editedById])
+          .flatMap((e) => [e.pielOperatorId, ...e.pielEdiciones.map((x) => x.editedById)])
           .filter((x): x is string => !!x),
       ),
     ];
     const users = operatorIds.length
       ? await this.prisma.appUser.findMany({
           where: { id: { in: operatorIds } },
-          select: { id: true, fullName: true },
+          select: { id: true, fullName: true, role: true },
         })
       : [];
-    const nameById = new Map(users.map((u) => [u.id, u.fullName]));
+    const nameById = new Map(users.map((u) => [u.id, nombreVisible(u)]));
+    // Las correcciones del desarrollador (mantenimiento) no cuentan ni se muestran.
+    const fantasmas = new Set(users.filter((u) => esFantasma(u)).map((u) => u.id));
+    const visibles = <T extends { editedById: string }>(e: { pielEdiciones: T[] }) => e.pielEdiciones.filter((x) => !fantasmas.has(x.editedById));
 
     return {
       ordenBeneficioId: o.id,
@@ -298,13 +305,13 @@ export class PielesService {
         operatorName: e.pielOperatorId
           ? (nameById.get(e.pielOperatorId) ?? '—')
           : null,
-        ediciones: e._count.pielEdiciones,
-        ultimaEdicion: e.pielEdiciones[0]
+        ediciones: visibles(e).length,
+        ultimaEdicion: visibles(e)[0]
           ? {
-              pesoAnteriorKg: Number(e.pielEdiciones[0].pesoAnteriorKg),
-              pesoNuevoKg: Number(e.pielEdiciones[0].pesoNuevoKg),
-              at: e.pielEdiciones[0].editedAt.toISOString(),
-              por: nameById.get(e.pielEdiciones[0].editedById) ?? '—',
+              pesoAnteriorKg: Number(visibles(e)[0].pesoAnteriorKg),
+              pesoNuevoKg: Number(visibles(e)[0].pesoNuevoKg),
+              at: visibles(e)[0].editedAt.toISOString(),
+              por: nameById.get(visibles(e)[0].editedById) ?? '—',
             }
           : null,
       })),
