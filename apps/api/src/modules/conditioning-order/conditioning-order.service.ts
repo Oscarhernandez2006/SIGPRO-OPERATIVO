@@ -618,7 +618,7 @@ export class ConditioningOrderService {
     }
     await this.prisma.conditioningOrder.update({
       where: { id: oc.id },
-      data: { status: DispatchOrderStatus.facturado },
+      data: { status: DispatchOrderStatus.facturado, cerradaAt: new Date(), cerradaById: ctx.userId },
     });
     return { ok: true };
   }
