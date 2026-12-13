@@ -2,9 +2,10 @@ import { useRef, useState } from 'react';
 import { isAxiosError } from 'axios';
 import { ArrowDown, Eraser, LoaderCircle, Printer, Search } from 'lucide-react';
 import { useKeyboard } from '@/components/keyboard/keyboard-context';
+import { useDevice } from '../device/device-context';
 import { printRaw } from '@/lib/device';
 import { cn } from '@/lib/utils';
-import { formatOP } from '../registrar/orden-produccion-api';
+import { formatOP, registrarReimpresion } from '../registrar/orden-produccion-api';
 import { formatOT } from '../registrar/orden-traslado-api';
 import {
   buscarEtiquetaAcond,
@@ -79,6 +80,7 @@ function Trazabilidad({ e }: { e: EtiquetaAcondEncontrada }) {
 
 /** Reimpresión: se consulta la etiqueta por su código, se ve su trazabilidad y se reimprime. */
 export function ReimpresionAcondicionamiento() {
+  const equipo = useDevice();
   const [codigo, setCodigo] = useState('');
   const [etiqueta, setEtiqueta] = useState<EtiquetaAcondEncontrada | null>(null);
   const [mensaje, setMensaje] = useState<{ ok: boolean; texto: string } | null>(null);
@@ -124,6 +126,7 @@ export function ReimpresionAcondicionamiento() {
         impresora,
         generarEtiquetaDesposteZpl(datosEtiquetaAcond(etiqueta, etiqueta.ocNumber), logo),
       );
+      if (r.ok) registrarReimpresion(etiqueta.codigo ?? codigo.trim(), equipo.estacion);
       setMensaje(
         r.ok
           ? { ok: true, texto: 'Etiqueta reimpresa.' }

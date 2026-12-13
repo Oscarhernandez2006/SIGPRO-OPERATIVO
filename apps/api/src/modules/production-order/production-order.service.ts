@@ -1081,7 +1081,7 @@ export class ProductionOrderService {
     return { ok: true };
   }
 
-  /** Deja constancia de una reimpresión (pieza o canastilla) por su código de barras. */
+  /** Deja constancia de una reimpresión (pieza o canastilla, de desposte o de acondicionamiento) por su código de barras. */
   async registrarReimpresion(ctx: AuthContext, dto: RegistrarReimpresionDto) {
     const codigo = dto.codigo.trim();
     const etiqueta = await this.prisma.rotuladoEtiqueta.findFirst({
@@ -1095,7 +1095,34 @@ export class ProductionOrderService {
           select: { id: true, productionOrderId: true },
         });
     const productionOrderId = etiqueta?.productionOrderId ?? canastilla?.productionOrderId;
-    if (!productionOrderId) throw new NotFoundException('No se encontró la etiqueta reimpresa.');
+    if (!productionOrderId) {
+      // Acondicionamiento: misma constancia en su propia tabla (Consultar etiqueta 2.0 la muestra).
+      const etiquetaAcond = await this.prisma.acondicionamientoEtiqueta.findFirst({
+        where: { codigo, plantId: ctx.plantId },
+        select: { id: true, conditioningOrderId: true },
+      });
+      const canastillaAcond = etiquetaAcond
+        ? null
+        : await this.prisma.acondicionamientoCanastilla.findFirst({
+            where: { codigo, plantId: ctx.plantId },
+            select: { id: true, conditioningOrderId: true },
+          });
+      const conditioningOrderId = etiquetaAcond?.conditioningOrderId ?? canastillaAcond?.conditioningOrderId;
+      if (!conditioningOrderId) throw new NotFoundException('No se encontró la etiqueta reimpresa.');
+      await this.prisma.acondicionamientoReimpresion.create({
+        data: {
+          plantId: ctx.plantId,
+          conditioningOrderId,
+          tipo: etiquetaAcond ? 'pieza' : 'canastilla',
+          codigo,
+          etiquetaId: etiquetaAcond?.id ?? null,
+          canastillaId: canastillaAcond?.id ?? null,
+          estacion: dto.estacion ?? null,
+          userId: ctx.userId,
+        },
+      });
+      return { ok: true };
+    }
     await this.prisma.rotuladoReimpresion.create({
       data: {
         plantId: ctx.plantId,

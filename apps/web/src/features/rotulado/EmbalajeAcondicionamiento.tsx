@@ -12,6 +12,7 @@ import { cn, plantToday as today, soloDecimal } from '@/lib/utils';
 import { useBodegas, type Tienda } from '../clientes/api';
 import { codigoCliente, nombreCliente, useProductosCliente, type ProductoAsignado } from '../conservacion/api';
 import { useDevice } from '../device/device-context';
+import { registrarReimpresion } from '../registrar/orden-produccion-api';
 import {
   formatOC,
   useBorrarEtiquetaAcond,
@@ -275,6 +276,7 @@ export function EmbalajeAcondicionamiento({
       const zpl = zplCanastillaAcond((c.retoma || retoma) && tiendaRetoma ? { ...c, tiendaCodigo: tiendaRetoma.codigo, tiendaNombre: tiendaRetoma.nombre } : c, c.retoma || retoma ? productoRetoma : producto, orden.ocNumber, logo, reimpresion ? 1 : 2);
       if (!zpl) return;
       const r = await printRaw(impresora, zpl);
+      if (r.ok && reimpresion) registrarReimpresion(c.codigo, equipo.estacion);
       setAlerta({
         id: Date.now(),
         texto: r.ok
@@ -310,6 +312,7 @@ export function EmbalajeAcondicionamiento({
     setImprimiendo(true);
     try {
       const r = await imprimirEtiqueta(e);
+      if (r.ok) registrarReimpresion(e.codigo, equipo.estacion);
       setAlerta({
         id: Date.now(),
         texto: r.ok ? `Pieza #${e.pieza} reimpresa.` : r.error || 'No se pudo reimprimir la etiqueta.',
