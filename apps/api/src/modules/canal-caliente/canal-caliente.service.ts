@@ -609,9 +609,11 @@ export class CanalCalienteService {
         `Faltan ${sinPesar} ${sinPesar === 1 ? 'animal' : 'animales'} por pesar en canal; no se puede cerrar la orden.`,
       );
     }
+    // Al cerrar Canal Caliente la orden ya terminó todo su recorrido: queda procesada también
+    // para el Box (deja de salir como pendiente) y para el administrativo.
     await this.prisma.ordenBeneficio.update({
       where: { id: o.id },
-      data: { canalCalienteCerradaAt: new Date(), canalCalienteCerradaById: ctx.userId },
+      data: { canalCalienteCerradaAt: new Date(), canalCalienteCerradaById: ctx.userId, status: OrdenBeneficioStatus.procesado },
     });
     return this.loteDetail(ctx, o.id);
   }
