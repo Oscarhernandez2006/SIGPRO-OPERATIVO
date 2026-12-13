@@ -610,6 +610,13 @@ export class ConditioningOrderService {
       }),
     ]);
     if (!hechas) throw new BadRequestException('La orden no tiene productos etiquetados.');
+    // Paquetes sueltos (sin canastilla) tampoco dejan cerrar: no cuentan en inventario ni se despachan.
+    const sueltos = await this.prisma.acondicionamientoEtiqueta.count({ where: { conditioningOrderId: oc.id, deletedAt: null, canastillaId: null, despacho: null, traslado: null } });
+    if (sueltos) {
+      throw new BadRequestException(
+        `Hay ${sueltos} ${sueltos === 1 ? 'paquete etiquetado sin canastilla' : 'paquetes etiquetados sin canastilla'}: encájalos en una canastilla y ciérrala, o elimínalos, antes de cerrar la orden.`,
+      );
+    }
     if (abierta) {
       const p = await this.prisma.product.findUnique({ where: { id: abierta.productId }, select: { codigo: true } });
       throw new BadRequestException(

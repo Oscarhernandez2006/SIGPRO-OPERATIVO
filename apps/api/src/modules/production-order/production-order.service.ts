@@ -1061,6 +1061,13 @@ export class ProductionOrderService {
       }),
     ]);
     if (!etiquetas) throw new BadRequestException('La orden no tiene etiquetas; no hay nada que cerrar.');
+    // Piezas sueltas (sin canastilla) tampoco dejan cerrar: no cuentan en inventario ni se despachan.
+    const sueltas = await this.prisma.rotuladoEtiqueta.count({ where: { productionOrderId: id, deletedAt: null, canastillaId: null, despacho: null, traslado: null } });
+    if (sueltas) {
+      throw new BadRequestException(
+        `Hay ${sueltas} ${sueltas === 1 ? 'pieza etiquetada sin canastilla' : 'piezas etiquetadas sin canastilla'}: encájalas en una canastilla y ciérrala, o elimínalas, antes de cerrar la orden.`,
+      );
+    }
     if (abiertas.length) {
       const productos = await this.prisma.product.findMany({
         where: { id: { in: abiertas.map((c) => c.productId) } },
