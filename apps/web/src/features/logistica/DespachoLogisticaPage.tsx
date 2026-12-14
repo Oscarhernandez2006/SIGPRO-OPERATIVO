@@ -334,6 +334,7 @@ function DespachoCanales({ tipo }: { tipo: TipoDespachoCanales }) {
           numero={formatDC(orden.dcNumber)}
           cliente={orden.cliente}
           tienda={orden.tienda}
+          puntoEnvioInicial={orden.puntoEnvioId}
           resumen={
             <p className="rounded-md border-2 border-amber-400 bg-amber-50 px-3 py-2 font-semibold text-amber-900">
               Las {items.length} canales ({num(totalNeto)} kg) quedan como DESPACHADAS: salen de la

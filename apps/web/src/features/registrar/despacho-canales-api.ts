@@ -21,6 +21,8 @@ export interface OrdenDespachoCanales {
   status: OrdenDespachoStatus;
   cliente: { id: string; nit: string | null; concepto: string };
   tienda: TiendaDespacho | null;
+  /** Punto de envío elegido al registrar la orden (administrativo); la estación lo propone al cerrar. */
+  puntoEnvioId?: string | null;
 }
 
 export interface TiendaDespacho {

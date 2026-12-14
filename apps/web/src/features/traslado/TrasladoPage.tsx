@@ -395,6 +395,7 @@ export interface OrdenRegistro {
   processDate: string;
   cliente: { id?: string; concepto: string; nit: string | null };
   tienda?: TiendaDespacho | null;
+  puntoEnvioId?: string | null;
 }
 
 type Mutacion<V> = {
@@ -1831,6 +1832,7 @@ export function RegistroProductosPage<O extends OrdenRegistro>({
           numero={config.numero(orden)}
           cliente={{ id: orden.cliente.id, concepto: orden.cliente.concepto, nit: orden.cliente.nit }}
           tienda={orden.tienda}
+          puntoEnvioInicial={orden.puntoEnvioId}
           resumen={
             <p>
               Lleva {totales.empaques} canastilla(s)/empaque(s), {totales.unds} pieza(s) y {kg(totales.kg)} kg.

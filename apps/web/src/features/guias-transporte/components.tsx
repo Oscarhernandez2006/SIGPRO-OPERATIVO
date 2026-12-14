@@ -224,6 +224,7 @@ export function CierreDespachoDialog({
   numero,
   cliente,
   tienda,
+  puntoEnvioInicial,
   resumen,
   onClose,
   onCerrada,
@@ -234,6 +235,8 @@ export function CierreDespachoDialog({
   numero: string;
   cliente: { id: string; concepto: string; nit: string | null };
   tienda?: { codigo: string; nombre: string; direccion: string | null; ciudad: string | null } | null;
+  /** Punto de envío registrado con la orden (administrativo): queda propuesto, se puede cambiar. */
+  puntoEnvioInicial?: string | null;
   resumen: React.ReactNode;
   onClose: () => void;
   onCerrada: (mensaje: string) => void;
@@ -245,7 +248,7 @@ export function CierreDespachoDialog({
   const cerrar = useCerrarDespachoCanales();
   const puntos = usePuntosEnvio(cliente.id);
   const activos = (puntos.data ?? []).filter((p) => p.active);
-  const [puntoId, setPuntoId] = useState<string | null>(null);
+  const [puntoId, setPuntoId] = useState<string | null>(puntoEnvioInicial ?? null);
   const [descargando, setDescargando] = useState(false);
   const [buscar, setBuscar] = useState('');
   const filtrados = useMemo(() => {
