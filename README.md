@@ -51,6 +51,13 @@ pnpm dev:desktop            # Electron sobre el servidor de Vite
 Los puertos son distintos a los de PLANTA (3000 / 5173) para poder tener los dos
 proyectos corriendo a la vez mientras dura la migración.
 
+### Web de pruebas en Dokploy
+
+La API usa `Dockerfile` y la web `Dockerfile.web`, ambos desde la raíz. Configurar
+`API_UPSTREAM` en la web con la dirección interna de la API; nginx reenvía `/api`
+y `/socket.io` al mismo origen. Una instalación web no sustituye el puente de
+Electron necesario para básculas e impresoras locales. Usar una base aislada para QA.
+
 ### Instalador de escritorio
 
 ```bash
