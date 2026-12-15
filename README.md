@@ -10,6 +10,14 @@ planta de beneficio bovino. Nace de separar PLANTA en dos:
 
 Ambos comparten la **misma base de datos** (usuarios, permisos, órdenes, canales).
 
+## Entorno QA
+
+Esta rama genera **SIGPRO Operativo QA**, con identificador, acceso directo y datos de
+usuario separados de producción. No instala tareas ni ejecuta actualizaciones automáticas.
+El ejecutable se conecta solo a `http://127.0.0.1:19082/api`: antes de abrirlo debe
+estar activo el túnel SSH privado de QA en ese equipo. La aplicación web de QA usa
+el proxy del mismo origen. Ninguna de las dos debe apuntar a la base de producción.
+
 En despacho posta, la pestaña **Arrumes** permite consultar los arrumes de la orden, volver a
 abrir uno confirmado para agregar canastillas o eliminarlo completo con el permiso correspondiente.
 Cada operario usa su propia cuenta y puede tener un arrume abierto por orden; el listado muestra
@@ -64,10 +72,7 @@ Electron necesario para básculas e impresoras locales. Usar una base aislada pa
 pnpm build:desktop          # shared → web (base ./) → electron-builder (apps/desktop/release)
 ```
 
-`apps/desktop/package.json` → `build.publish` apunta al repo
-`Oscarhernandez2006/SIGPRO-OPERATIVO` (todavía no existe). Hasta que se cree,
-usar `pnpm --filter @sigpro-operativo/desktop dist` (sin `--publish`) y repartir
-el `.exe` a mano; el auto-update simplemente no encontrará versiones nuevas.
+En esta rama el instalador se distribuye manualmente, sin publicación ni actualizador.
 
 ## Cómo migrar un módulo desde PLANTA
 

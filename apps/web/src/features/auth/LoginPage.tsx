@@ -230,6 +230,7 @@ export function LoginPage() {
           </div>
           <div className="min-w-0 font-['Montserrat'] text-[#1F2937]">
             <p className="texto-diamante text-4xl font-extrabold leading-[0.9] tracking-tight sm:text-5xl">SIGPRO</p>
+            <p className="mt-1 text-sm font-bold text-amber-700">OPERATIVO QA · PRUEBAS</p>
             <p className="mt-1.5 text-[0.62rem] font-bold uppercase tracking-wide sm:whitespace-nowrap sm:text-[0.72rem]">
               Sistema de gestión de producción
             </p>

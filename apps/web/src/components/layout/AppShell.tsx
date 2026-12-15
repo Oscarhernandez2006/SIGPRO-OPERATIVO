@@ -79,6 +79,7 @@ export function AppShell() {
           <span className="texto-diamante hidden font-['Montserrat'] text-2xl font-extrabold leading-none tracking-tight sm:inline lg:text-[1.65rem]">
             SIGPRO
           </span>
+          <span className="rounded bg-amber-100 px-2 py-1 text-xs font-bold text-amber-900">QA</span>
         </div>
         <button
           type="button"

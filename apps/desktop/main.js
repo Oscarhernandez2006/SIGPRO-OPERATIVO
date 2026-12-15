@@ -289,7 +289,7 @@ const DEV_URL = process.env.FRIGO_DEV_URL || 'http://localhost:5174';
 app.commandLine.appendSwitch('disable-features', 'WebRtcHideLocalIpsWithMdns');
 
 // Carpeta propia (distinta a la de PLANTA) para que ambas apps convivan en una misma estación.
-const userDataPath = path.join(app.getPath('appData'), 'SIGPRO Operativo');
+const userDataPath = path.join(app.getPath('appData'), 'SIGPRO Operativo QA');
 const cachePath = path.join(userDataPath, 'Cache');
 
 try {
@@ -1003,7 +1003,7 @@ function createWindow() {
     minWidth: 960,
     minHeight: 600,
     show: false,
-    title: 'SIGPRO Operativo',
+    title: 'SIGPRO Operativo QA',
     icon: path.join(__dirname, 'build', 'icon.png'),
     backgroundColor: '#0b0f14',
     autoHideMenuBar: true,
@@ -1013,6 +1013,8 @@ function createWindow() {
       nodeIntegration: false,
     },
   });
+
+  win.on('page-title-updated', (event) => event.preventDefault());
 
   // Arranca en modo login (centrada o maximizada si la pantalla es chica) y recién
   // entonces se muestra, para que no se vea el salto de tamaño.
@@ -1393,26 +1395,7 @@ async function sincronizarCacheInstalador() {
 }
 
 async function arrancar() {
-  if (!app.isPackaged) {
-    createWindow();
-    return;
-  }
-  configurarUpdater();
-  const splash = crearSplash();
-  // Antes de buscar: si la caché quedó con un instalador viejo, la descarga no sería diferencial.
-  await sincronizarCacheInstalador();
-  // Recién actualizada (la versión que corre es la que se acaba de instalar): no se vuelve a buscar
-  // al abrir, la revisión periódica se encarga.
-  const instalando = intentoReciente(app.getVersion()) ? false : await actualizarAlAbrir(splash);
-  if (instalando) return;
   createWindow();
-  if (!splash.isDestroyed()) splash.close();
-  setInterval(() => {
-    // Si ya hay una descargada esperando, no se vuelve a buscar.
-    if (updateState.status !== 'downloaded' && updateState.status !== 'downloading') {
-      autoUpdater.checkForUpdates().catch(() => {});
-    }
-  }, REVISION_PERIODICA_MS);
 }
 
 // Una sola instancia: si se abre otra vez, se enfoca la ventana existente.

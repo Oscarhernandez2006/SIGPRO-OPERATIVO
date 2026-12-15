@@ -3,16 +3,9 @@ import axios from 'axios';
 let authToken: string | null = null;
 let onUnauthorized: (() => void) | null = null;
 
-const configuredApiBase = (import.meta.env.VITE_API_URL as string | undefined)
-  ?.trim()
-  .replace(/\/+$/, '');
 const isFileProtocol =
   typeof window !== 'undefined' && window.location.protocol === 'file:';
-const apiBase = configuredApiBase
-  ? `${configuredApiBase.replace(/\/api$/i, '')}/api`
-  : isFileProtocol
-    ? 'http://127.0.0.1:3001/api'
-    : '/api';
+const apiBase = isFileProtocol ? 'http://127.0.0.1:19082/api' : '/api';
 
 /** URL base del API tal como la usa esta instalación (para diagnóstico de la estación). */
 export const API_BASE_URL = apiBase;

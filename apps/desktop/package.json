@@ -21,8 +21,8 @@
     "electron-builder": "^25.1.8"
   },
   "build": {
-    "appId": "com.frigorifico.planta",
-    "productName": "SIGPRO Operativo",
+    "appId": "com.frigorifico.planta.qa",
+    "productName": "SIGPRO Operativo QA",
     "copyright": "Copyright © 2026 Agropecuaria Santa Cruz",
     "directories": {
       "output": "release"
@@ -42,12 +42,6 @@
       "print-raw.ps1",
       "print-raw-worker.ps1"
     ],
-    "extraResources": [
-      {
-        "from": "actualizar",
-        "to": "actualizar"
-      }
-    ],
     "win": {
       "icon": "build/icon.png",
       "legalTrademarks": "SIGPRO - Agropecuaria Santa Cruz",
@@ -62,23 +56,16 @@
     },
     "nsis": {
       "oneClick": true,
-      "perMachine": true,
-      "include": "build/installer.nsh",
+      "perMachine": false,
+      "include": "build/installer-qa.nsh",
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "SIGPRO Operativo",
+      "shortcutName": "SIGPRO Operativo QA",
       "runAfterFinish": true,
       "deleteAppDataOnUninstall": false
     },
-    "artifactName": "SIGPRO-Operativo-Setup-${version}.${ext}",
-    "publish": [
-      {
-        "provider": "github",
-        "owner": "Oscarhernandez2006",
-        "repo": "PLANTA",
-        "releaseType": "release"
-      }
-    ]
+    "artifactName": "SIGPRO-Operativo-QA-Setup-${version}.${ext}",
+    "publish": null
   },
   "dependencies": {
     "@serialport/parser-readline": "^13.0.0",
