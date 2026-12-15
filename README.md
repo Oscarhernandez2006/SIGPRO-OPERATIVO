@@ -17,6 +17,9 @@ usuario separados de producción. No instala tareas ni ejecuta actualizaciones a
 El ejecutable se conecta por HTTPS a la API aislada de QA en Dokploy, sin túnel SSH.
 Al iniciar por primera vez solicita la clave adicional de QA y Windows la guarda cifrada.
 La API requiere esa clave además del usuario y PIN; no debe apuntar a producción.
+El proxy `deploy/qa-api-gateway.conf` conecta las rutas HTTPS `/operativo/api/` y
+`/operativo/socket.io/` a la API privada. Traefik enruta las peticiones `OPTIONS`
+al puerto interno 81 y las demás al 80, protegido con la clave en un secreto de Docker.
 
 En despacho posta, la pestaña **Arrumes** permite consultar los arrumes de la orden, volver a
 abrir uno confirmado para agregar canastillas o eliminarlo completo con el permiso correspondiente.

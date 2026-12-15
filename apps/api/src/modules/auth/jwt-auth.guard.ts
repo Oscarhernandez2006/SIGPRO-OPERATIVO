@@ -23,8 +23,8 @@ export class JwtAuthGuard implements CanActivate {
       .switchToHttp()
       .getRequest<Request & { authContext?: AuthContext }>();
 
-    const header = req.headers['x-sigpro-authorization'] ?? req.headers.authorization;
-    if (typeof header !== 'string' || !header.startsWith('Bearer ')) {
+    const header = req.headers.authorization;
+    if (!header?.startsWith('Bearer ')) {
       throw new UnauthorizedException('Sesión requerida.');
     }
 
