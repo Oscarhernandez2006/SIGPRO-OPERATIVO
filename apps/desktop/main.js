@@ -4,13 +4,15 @@
 // por IPC, reemplazando al agente local. No requiere servicio aparte.
 // ============================================================================
 
-const { app, BrowserWindow, desktopCapturer, ipcMain, screen, session } = require('electron');
+const { app, BrowserWindow, desktopCapturer, ipcMain, safeStorage, screen, session } = require('electron');
 const { autoUpdater } = require('electron-updater');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
+const https = require('node:https');
 const { SerialPort } = require('serialport');
+const { QA_HEALTH_URL, basicAuthorization, isQaEndpoint } = require('./qa-access');
 
 function extractWeightValue(raw) {
   if (!raw || typeof raw !== 'string') return null;
@@ -291,6 +293,8 @@ app.commandLine.appendSwitch('disable-features', 'WebRtcHideLocalIpsWithMdns');
 // Carpeta propia (distinta a la de PLANTA) para que ambas apps convivan en una misma estación.
 const userDataPath = path.join(app.getPath('appData'), 'SIGPRO Operativo QA');
 const cachePath = path.join(userDataPath, 'Cache');
+const qaPasswordPath = path.join(userDataPath, 'acceso-qa.enc');
+let qaAuthorization = null;
 
 try {
   fs.mkdirSync(userDataPath, { recursive: true });
@@ -300,6 +304,51 @@ try {
 } catch (error) {
   console.warn('No se pudo preparar la ruta de datos/caché de Electron:', error);
 }
+
+function comprobarAccesoQa(authorization) {
+  return new Promise((resolve, reject) => {
+    const request = https.get(QA_HEALTH_URL, {
+      headers: { Authorization: authorization },
+      timeout: 10000,
+    }, (response) => {
+      response.resume();
+      if (response.statusCode === 200) resolve();
+      else if (response.statusCode === 401) reject(new Error('La clave de acceso QA es incorrecta.'));
+      else reject(new Error(`El servidor QA respondió con código ${response.statusCode}.`));
+    });
+    request.on('timeout', () => request.destroy(new Error('La conexión con QA agotó el tiempo de espera.')));
+    request.on('error', () => reject(new Error('No se pudo conectar con QA. Revisa la conexión a internet.')));
+  });
+}
+
+ipcMain.handle('qa:connect', async (_event, password) => {
+  qaAuthorization = null;
+  try {
+    if (!safeStorage.isEncryptionAvailable()) {
+      throw new Error('Windows no permite guardar la clave QA de forma segura en este equipo.');
+    }
+    let clave = password;
+    if (clave === undefined || clave === '') {
+      if (!fs.existsSync(qaPasswordPath)) return { ok: false, error: null };
+      try {
+        clave = safeStorage.decryptString(fs.readFileSync(qaPasswordPath));
+      } catch {
+        throw new Error('No se pudo leer la clave guardada. Ingresa la clave QA nuevamente.');
+      }
+    }
+    if (typeof clave !== 'string' || clave.length < 16 || clave.length > 256) {
+      throw new Error('Ingresa una clave de acceso QA válida.');
+    }
+    const authorization = basicAuthorization(clave);
+    await comprobarAccesoQa(authorization);
+    if (password) fs.writeFileSync(qaPasswordPath, safeStorage.encryptString(clave));
+    qaAuthorization = authorization;
+    return { ok: true };
+  } catch (error) {
+    console.error('No se pudo conectar al entorno QA:', error);
+    return { ok: false, error: error instanceof Error ? error.message : 'No se pudo conectar con QA.' };
+  }
+});
 
 /** MAC físicas (no internas, no nulas), sin duplicados. */
 function collectMacs() {
@@ -1410,6 +1459,18 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   app.whenReady().then(() => {
+    session.defaultSession.webRequest.onBeforeSendHeaders((details, callback) => {
+      if (qaAuthorization && isQaEndpoint(details.url) && details.method !== 'OPTIONS') {
+        details.requestHeaders.Authorization = qaAuthorization;
+      } else if (qaAuthorization) {
+        for (const key of Object.keys(details.requestHeaders)) {
+          if (key.toLowerCase() === 'authorization' && details.requestHeaders[key] === qaAuthorization) {
+            delete details.requestHeaders[key];
+          }
+        }
+      }
+      callback({ requestHeaders: details.requestHeaders });
+    });
     // Pantalla en vivo para supervisión: cuando el frontend pide getDisplayMedia se entrega la
     // pantalla principal directamente, sin diálogo de selección (la estación no tiene quién lo atienda).
     session.defaultSession.setDisplayMediaRequestHandler(

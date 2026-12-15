@@ -11,7 +11,7 @@ export function origenSocket() {
 export function conectarPantallas(auth: { rol: 'estacion'; equipo: string } | { rol: 'visor'; token: string }): Socket {
   return io(`${origenSocket()}/pantallas`, {
     auth,
-    path: '/socket.io',
+    path: window.location.protocol === 'file:' ? '/operativo/socket.io' : '/socket.io',
     reconnection: true,
     reconnectionDelay: 2000,
     reconnectionDelayMax: 15000,

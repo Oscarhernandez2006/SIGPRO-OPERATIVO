@@ -147,6 +147,7 @@ export type WindowMode = 'login' | 'app';
 
 /** Puente expuesto por la app de escritorio (Electron) vía preload. */
 interface FrigoDesktopBridge {
+  connectQa: (password?: string) => Promise<{ ok: boolean; error?: string | null }>;
   getDeviceInfo: () => Promise<LocalDeviceInfo>;
   getStationConfig?: () => Promise<ConfigEstacion>;
   setStationConfig?: (cambios: Partial<Record<keyof ConfigEstacion, string | number | null>>) => Promise<ConfigEstacion>;

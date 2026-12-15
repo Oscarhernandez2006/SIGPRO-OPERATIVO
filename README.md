@@ -14,9 +14,9 @@ Ambos comparten la **misma base de datos** (usuarios, permisos, órdenes, canale
 
 Esta rama genera **SIGPRO Operativo QA**, con identificador, acceso directo y datos de
 usuario separados de producción. No instala tareas ni ejecuta actualizaciones automáticas.
-El ejecutable se conecta solo a `http://127.0.0.1:19082/api`: antes de abrirlo debe
-estar activo el túnel SSH privado de QA en ese equipo. La aplicación web de QA usa
-el proxy del mismo origen. Ninguna de las dos debe apuntar a la base de producción.
+El ejecutable se conecta por HTTPS a la API aislada de QA en Dokploy, sin túnel SSH.
+Al iniciar por primera vez solicita la clave adicional de QA y Windows la guarda cifrada.
+La API requiere esa clave además del usuario y PIN; no debe apuntar a producción.
 
 En despacho posta, la pestaña **Arrumes** permite consultar los arrumes de la orden, volver a
 abrir uno confirmado para agregar canastillas o eliminarlo completo con el permiso correspondiente.

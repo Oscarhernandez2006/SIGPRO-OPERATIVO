@@ -5,7 +5,7 @@ let onUnauthorized: (() => void) | null = null;
 
 const isFileProtocol =
   typeof window !== 'undefined' && window.location.protocol === 'file:';
-const apiBase = isFileProtocol ? 'http://127.0.0.1:19082/api' : '/api';
+const apiBase = isFileProtocol ? 'https://sigproqa.grupo-santacruz.com/operativo/api' : '/api';
 
 /** URL base del API tal como la usa esta instalación (para diagnóstico de la estación). */
 export const API_BASE_URL = apiBase;
@@ -20,7 +20,7 @@ export const api = axios.create({
 
 api.interceptors.request.use((config) => {
   if (authToken) {
-    config.headers.Authorization = `Bearer ${authToken}`;
+    config.headers[isFileProtocol ? 'X-Sigpro-Authorization' : 'Authorization'] = `Bearer ${authToken}`;
   }
   return config;
 });
