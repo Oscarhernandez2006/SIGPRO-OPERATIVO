@@ -2,7 +2,6 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('frigoDesktop', {
-  connectQa: (password) => ipcRenderer.invoke('qa:connect', password),
   getDeviceInfo: () => ipcRenderer.invoke('device:get-info'),
   getStationConfig: () => ipcRenderer.invoke('config:get'),
   setStationConfig: (cambios) => ipcRenderer.invoke('config:set', cambios),

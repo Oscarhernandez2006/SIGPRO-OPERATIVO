@@ -1,6 +1,6 @@
 {
   "name": "@sigpro-operativo/desktop-qa",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "description": "SIGPRO Operativo - Estaciones de proceso de planta de beneficio bovino",
   "author": {
@@ -31,7 +31,6 @@
     "files": [
       "main.js",
       "preload.js",
-      "qa-access.js",
       "build/icon.png",
       "open-touch-keyboard.ps1",
       "print-raw.ps1",

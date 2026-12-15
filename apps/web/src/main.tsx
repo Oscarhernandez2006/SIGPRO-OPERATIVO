@@ -4,7 +4,6 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from './App';
 import { instalarMayusculas } from './lib/mayusculas';
 import { instalarArregloFocoDialogos, sincronizarConfigEstacion } from './lib/device';
-import { QaAccessGate } from './features/auth/QaAccessGate';
 import './index.css';
 
 instalarMayusculas();
@@ -21,7 +20,7 @@ void sincronizarConfigEstacion().finally(() => {
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <QueryClientProvider client={queryClient}>
-        <QaAccessGate><App /></QaAccessGate>
+        <App />
       </QueryClientProvider>
     </StrictMode>,
   );
