@@ -20,4 +20,17 @@ function basicAuthorization(password) {
   return `Basic ${Buffer.from(`qa:${password}`, 'utf8').toString('base64')}`;
 }
 
-module.exports = { QA_HEALTH_URL, basicAuthorization, isQaEndpoint };
+function applyQaAuthorization(details, authorization) {
+  const headers = { ...details.requestHeaders };
+  if (!authorization) return headers;
+  const target = isQaEndpoint(details.url) && details.method !== 'OPTIONS';
+  for (const key of Object.keys(headers)) {
+    if (key.toLowerCase() === 'authorization' && (target || headers[key] === authorization)) {
+      delete headers[key];
+    }
+  }
+  if (target) headers.Authorization = authorization;
+  return headers;
+}
+
+module.exports = { QA_HEALTH_URL, applyQaAuthorization, basicAuthorization, isQaEndpoint };

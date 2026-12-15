@@ -12,7 +12,7 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const https = require('node:https');
 const { SerialPort } = require('serialport');
-const { QA_HEALTH_URL, basicAuthorization, isQaEndpoint } = require('./qa-access');
+const { QA_HEALTH_URL, applyQaAuthorization, basicAuthorization } = require('./qa-access');
 
 function extractWeightValue(raw) {
   if (!raw || typeof raw !== 'string') return null;
@@ -1460,16 +1460,7 @@ if (!app.requestSingleInstanceLock()) {
 
   app.whenReady().then(() => {
     session.defaultSession.webRequest.onBeforeSendHeaders((details, callback) => {
-      if (qaAuthorization && isQaEndpoint(details.url) && details.method !== 'OPTIONS') {
-        details.requestHeaders.Authorization = qaAuthorization;
-      } else if (qaAuthorization) {
-        for (const key of Object.keys(details.requestHeaders)) {
-          if (key.toLowerCase() === 'authorization' && details.requestHeaders[key] === qaAuthorization) {
-            delete details.requestHeaders[key];
-          }
-        }
-      }
-      callback({ requestHeaders: details.requestHeaders });
+      callback({ requestHeaders: applyQaAuthorization(details, qaAuthorization) });
     });
     // Pantalla en vivo para supervisión: cuando el frontend pide getDisplayMedia se entrega la
     // pantalla principal directamente, sin diálogo de selección (la estación no tiene quién lo atienda).
