@@ -728,7 +728,8 @@ export function RegistroProductosPage<O extends OrdenRegistro>({
 
   /** Modo eliminar (posta): el código pistoleado sale de la orden y regresa al inventario. */
   async function eliminarPorCodigo(valor: string) {
-    const item = lista.find((i) => codigoLimpio(i.codigo) === codigoLimpio(valor));
+    // El producto recibido en posta se registra con su rótulo RP; también se reconoce por el de FrigoAPP (lote).
+    const item = lista.find((i) => codigoLimpio(i.codigo) === codigoLimpio(valor) || (!!i.lote && codigoLimpio(i.lote) === codigoLimpio(valor)));
     setCodigo('');
     if (!item) {
       avisar(`${valor} no está registrado en esta orden.`);

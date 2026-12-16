@@ -9,6 +9,8 @@ const bodegaSelect = {
   code: true,
   nombre: true,
   active: true,
+  // La que sale escogida en Canal caliente y en el etiquetado (se marca en el administrativo).
+  predeterminada: true,
 } as const;
 
 function duplicado(err: unknown, nombre?: string, code?: number) {
@@ -82,6 +84,8 @@ export class BodegaService {
         data: {
           ...(dto.nombre !== undefined ? { nombre: dto.nombre } : {}),
           ...(dto.active !== undefined ? { active: dto.active } : {}),
+          // Una bodega inactiva deja de ser la predeterminada.
+          ...(dto.active === false ? { predeterminada: false } : {}),
         },
         select: bodegaSelect,
       });

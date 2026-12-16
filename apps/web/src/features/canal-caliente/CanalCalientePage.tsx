@@ -656,9 +656,14 @@ function BodegasCliente({
 }) {
   const bodegas = useBodegas(clienteId);
   const activas = (bodegas.data ?? []).filter((b) => b.active);
-  // Sin bodega preseleccionada: el operario debe escogerla (no se imprime con "Selecciona…").
-  // Elegida una vez, se repite en los demás animales de la misma orden.
+  // Elegida una vez, se repite en los demás animales de la misma orden. Si no hay ninguna
+  // elegida, sale la predeterminada del cliente (Administrativo → Clientes → Bodegas); sin
+  // predeterminada, el operario debe escogerla (no se imprime con "Selecciona…").
   const valida = activas.some((b) => b.nombre === value);
+  const predeterminada = activas.find((b) => b.predeterminada)?.nombre ?? null;
+  useEffect(() => {
+    if (!valida && predeterminada) onChange(predeterminada);
+  }, [valida, predeterminada, onChange]);
 
   if (bodegas.isLoading) {
     return <LoaderCircle className="my-2 size-5 animate-spin text-muted-foreground" />;
@@ -682,6 +687,7 @@ function BodegasCliente({
         {activas.map((b) => (
           <option key={b.id} value={b.nombre}>
             {b.code} - {b.nombre}
+            {b.predeterminada ? ' ★' : ''}
           </option>
         ))}
       </select>

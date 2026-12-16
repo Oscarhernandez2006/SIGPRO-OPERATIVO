@@ -436,6 +436,9 @@ export class InventariosService {
     return this.prisma.postaReceiptItem.findMany({
       where: {
         plantId: ctx.plantId,
+        // Eliminado del inventario (con motivo) o pasado a proceso en una OT: ya no está en inventario.
+        deletedAt: null,
+        traslado: { is: null },
         receiptOrder: reciboEnInventario,
         ...(incluirDespachados ? {} : despachoActivoONulo),
         ...where,
@@ -1057,6 +1060,8 @@ export class InventariosService {
       this.prisma.postaReceiptItem.findMany({
         where: {
           plantId: ctx.plantId,
+          deletedAt: null,
+          traslado: { is: null },
           receiptOrder: reciboEnInventario,
           ...(clienteId ? { OR: [{ bodega: { clienteId } }, { bodegaId: null, receiptOrder: { bodega: { clienteId } } }] } : {}),
           despacho: { is: null },
