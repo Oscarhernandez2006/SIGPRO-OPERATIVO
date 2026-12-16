@@ -174,6 +174,9 @@ export interface PesoCamionGuia {
   salida: number | null;
   neto: number | null;
   pesoPromedioKg: number | null;
+  /** Fecha y hora del peso de báscula de entrada / salida (ISO). */
+  entradaAt?: string | null;
+  salidaAt?: string | null;
   status: 'abierta' | 'cerrada';
   /** Estado de la guía en Peso en Pie (independiente del camión). */
   pieStatus: 'abierta' | 'cerrada';

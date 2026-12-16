@@ -418,6 +418,9 @@ model PesoCamion {
   salida          Decimal?         @db.Decimal(12, 2)
   netoKg          Decimal?         @map("neto_kg") @db.Decimal(12, 2)
   pesoPromedioKg  Decimal?         @map("peso_promedio_kg") @db.Decimal(12, 2)
+  // Cuándo se tomó el peso de báscula de entrada y el de salida (fecha y hora de ingreso / salida del camión).
+  entradaAt       DateTime?        @map("entrada_at") @db.Timestamptz(6)
+  salidaAt        DateTime?        @map("salida_at") @db.Timestamptz(6)
   status          PesoCamionStatus @default(abierta)
   // Estado de la guía en Peso en Pie: se abre con el camión y se cierra aparte.
   pieStatus       PesoCamionStatus @default(abierta) @map("pie_status")

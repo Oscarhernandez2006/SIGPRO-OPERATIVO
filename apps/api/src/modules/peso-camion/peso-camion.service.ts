@@ -68,6 +68,8 @@ export class PesoCamionService {
       salida: r.salida == null ? null : Number(r.salida),
       neto: r.netoKg == null ? null : Number(r.netoKg),
       pesoPromedioKg: r.pesoPromedioKg == null ? null : Number(r.pesoPromedioKg),
+      entradaAt: r.entradaAt?.toISOString() ?? null,
+      salidaAt: r.salidaAt?.toISOString() ?? null,
       status: r.status,
       pieStatus: r.pieStatus,
     };
@@ -117,6 +119,24 @@ export class PesoCamionService {
     };
   }
 
+  /**
+   * Hora del peso de báscula de entrada y de salida: se marca cuando el peso se registra por
+   * primera vez o cambia (nueva lectura); si se borra, se borra la hora.
+   */
+  private horasPeso(dto: SavePesoCamionDto, antes?: { entrada: unknown; salida: unknown; entradaAt: Date | null; salidaAt: Date | null }) {
+    const ahora = new Date();
+    const hora = (nuevo: number | null | undefined, previo: unknown, horaPrevia: Date | null | undefined) => {
+      const n = nuevo != null && Number(nuevo) > 0 ? Number(nuevo) : null;
+      if (n == null) return null;
+      const p = previo != null && Number(previo) > 0 ? Number(previo) : null;
+      return p === n && horaPrevia ? horaPrevia : ahora;
+    };
+    return {
+      entradaAt: hora(dto.entrada, antes?.entrada, antes?.entradaAt),
+      salidaAt: hora(dto.salida, antes?.salida, antes?.salidaAt),
+    };
+  }
+
   /** Verifica que la guía (número real, no TEMP-) no se haya usado antes en la planta. */
   private async assertGuiaDisponible(
     ctx: AuthContext,
@@ -162,6 +182,7 @@ export class PesoCamionService {
           date,
           createdById: ctx.userId,
           ...this.fields(dto),
+          ...this.horasPeso(dto),
         },
       });
       return this.toDto(rec);
@@ -205,7 +226,7 @@ export class PesoCamionService {
       }
       return tx.pesoCamion.update({
         where: { id },
-        data: this.fields(dto),
+        data: { ...this.fields(dto), ...this.horasPeso(dto, existing) },
       });
     });
     return this.toDto(rec);
