@@ -47,7 +47,7 @@ import {
   type PesoCamionGuia,
   type SavePesoCamionInput,
 } from './api';
-import { downloadReciboPdf } from './recibo-print';
+import { downloadReciboPdf, fechaHoraRecibo } from './recibo-print';
 import { readScale, getSavedScalePort, getSavedScaleBaud } from '@/lib/device';
 import { cn, plantToday as today, soloDecimal } from '@/lib/utils';
 import { usePermiso } from '@/lib/permisos';
@@ -395,12 +395,16 @@ export function PesoEnCamionPage() {
   }
 
   function reciboFromForm() {
+    // Peso igual al guardado: su hora de báscula; peso nuevo aún sin guardar: la hora actual.
+    const horaDe = (valor: string, guardado: number | null | undefined, at: string | null | undefined) =>
+      num(valor) > 0 ? fechaHoraRecibo(guardado === num(valor) && at ? at : new Date().toISOString()) : '';
     return {
       guia,
       fecha,
+      fechaIngreso: horaDe(entrada, selectedGuia?.entrada, selectedGuia?.entradaAt) || fecha,
+      fechaSalida: horaDe(salida, selectedGuia?.salida, selectedGuia?.salidaAt),
       proveedor,
       procedencia,
-      ciudad: '',
       cliente,
       referencia: [
         selectedGuia ? formatReferencia(selectedGuia.reference) : '',
@@ -428,9 +432,10 @@ export function PesoEnCamionPage() {
     return {
       guia: g.guia ?? '',
       fecha: g.date,
+      fechaIngreso: fechaHoraRecibo(g.entradaAt) || g.date,
+      fechaSalida: fechaHoraRecibo(g.salidaAt),
       proveedor: g.proveedor ?? '',
       procedencia: g.procedencia ?? '',
-      ciudad: '',
       cliente: g.cliente ?? '',
       referencia: [formatReferencia(g.reference), g.referenciaLote ?? '']
         .filter(Boolean)

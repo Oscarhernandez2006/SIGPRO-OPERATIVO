@@ -10,7 +10,7 @@ import { normalizarCodigoBarras, tipoCodigoBarras } from '../../common/codigo-ba
 import type { AuthContext } from '../../common/auth/auth-context';
 import { asegurarAccion } from '../../common/auth/acciones';
 import { parseCanalBarcode } from '../../common/canal-barcode';
-import { parseReciboCanal, parseReciboPosta, piezaRP } from '../canal-receipt/recibo-despacho';
+import { elegirPosta, parseReciboCanal, parseReciboPosta, piezaRP, wherePostaPorCodigo } from '../canal-receipt/recibo-despacho';
 import { advertenciaAntiguedad } from '../inventarios/advertencia-antiguedad';
 import { validarEnPicking } from '../picking/validar-picking';
 import { bloquearOrdenPosta, reabrirArrumeAlQuitar } from '../picking/arrume';
@@ -152,35 +152,36 @@ export class DespachoPostaService {
     const ya = (n: number) => `ya está en la orden de despacho ${formatDC(n)}`;
     const enProceso = (n: number) => `está en proceso en la orden de traslado ${formatOT(n)}`;
 
-    // Producto recibido en posta (rótulo RP#-NN): entra al inventario al cerrar su recibo.
-    // Las canastillas heredadas de FrigoAPP se pistolean con su rótulo original ({OP}-{n}),
-    // guardado como lote del registro del recibo.
+    // Producto recibido en posta: por su rótulo RP#-NN o por el de FrigoAPP (lote del registro), con
+    // o sin guion. Entra al inventario al cerrar su recibo.
     const rp = parseReciboPosta(valor);
-    const rotuloFrigoApp = !rp && /^\d{4,6}-\d{3,5}$/.test(valor);
-    if (rp || rotuloFrigoApp) {
-      const p = await db.postaReceiptItem.findFirst({
-        where: rp
-          ? {
-              plantId: ctx.plantId,
-              codigo: rp.codigo,
-              receiptOrder: { receiptNumber: rp.receiptNumber, plantId: ctx.plantId, deletedAt: null },
-            }
-          : { plantId: ctx.plantId, lote: valor, receiptOrder: { plantId: ctx.plantId, deletedAt: null } },
-        select: {
-          id: true,
-          codigo: true,
-          netoKg: true,
-          taraKg: true,
-          piezas: true,
-          lote: true,
-          productId: true,
-          product: { select: { codigo: true, nombre: true } },
-          receiptOrder: { select: { receiptNumber: true, status: true, bodegaId: true, clienteId: true } },
-          despacho: dcSelect,
-        },
-      });
+    const wherePosta = wherePostaPorCodigo(ctx.plantId, valor);
+    if (wherePosta) {
+      const p = elegirPosta(
+        await db.postaReceiptItem.findMany({
+          where: wherePosta,
+          select: {
+            id: true,
+            codigo: true,
+            netoKg: true,
+            taraKg: true,
+            piezas: true,
+            lote: true,
+            productId: true,
+            product: { select: { codigo: true, nombre: true } },
+            receiptOrder: { select: { receiptNumber: true, status: true, bodegaId: true, clienteId: true } },
+            despacho: dcSelect,
+            traslado: { select: { transferOrder: { select: { otNumber: true } } } },
+            deletedAt: true,
+            motivoEliminacion: true,
+          },
+        }),
+      );
+      if (p?.deletedAt) throw new BadRequestException(`El producto ${valor} fue eliminado del inventario${p.motivoEliminacion ? ` (${p.motivoEliminacion})` : ''}: no se puede despachar.`);
+      if (p?.traslado) throw new ConflictException(`El producto ${valor} ${enProceso(p.traslado.transferOrder.otNumber)}.`);
       if (p) return this.piezaRecibida(p, ya);
       if (rp) throw new NotFoundException(`No se encontró el producto recibido ${piezaRP(rp.receiptNumber, rp.codigo)}.`);
+      throw new NotFoundException(`No se encontró el rótulo de FrigoAPP ${valor} en los recibos posta.`);
     }
 
     if (parseCanalBarcode(valor) || parseReciboCanal(valor)) {

@@ -147,7 +147,11 @@ export function EmbalajeDesposte({
     return () => clearTimeout(t);
   }, [alerta]);
 
-  const [bodegaId, setBodegaId] = useState('');
+  // Bodega elegida: se mantiene en cada pesada y al cambiar de producto (se recuerda por sesión en la orden).
+  const [bodegaId, setBodegaId] = useState(() => sessionStorage.getItem(`bodega-desposte:${orden.id}`) ?? '');
+  useEffect(() => {
+    if (bodegaId) sessionStorage.setItem(`bodega-desposte:${orden.id}`, bodegaId);
+  }, [bodegaId, orden.id]);
   // RETOMA: lo etiquetado va a la bodega de retoma de Agropecuaria (17); se recuerda por sesión en la orden.
   const [retoma, setRetoma] = useState(() => sessionStorage.getItem(`retoma:${orden.id}`) === '1');
   useEffect(() => sessionStorage.setItem(`retoma:${orden.id}`, retoma ? '1' : '0'), [retoma, orden.id]);
@@ -156,10 +160,11 @@ export function EmbalajeDesposte({
     () => (bodegas.data ?? []).filter((b) => b.active),
     [bodegas.data],
   );
-  // Por defecto queda la primera bodega del cliente (se puede cambiar).
+  // Por defecto queda la predeterminada del cliente (Administrativo → Clientes → Bodegas) o, si
+  // no tiene, la primera; el operario la puede cambiar y su elección se mantiene.
   const bodegaSel = bodegasActivas.some((b) => b.id === bodegaId)
     ? bodegaId
-    : (bodegasActivas[0]?.id ?? '');
+    : (bodegasActivas.find((b) => b.predeterminada)?.id ?? bodegasActivas[0]?.id ?? '');
   const [imprimir, setImprimir] = useState(true);
   const etiquetasQuery = useEtiquetasRotulado(orden.id, producto.id);
   const etiquetas = etiquetasQuery.data ?? [];

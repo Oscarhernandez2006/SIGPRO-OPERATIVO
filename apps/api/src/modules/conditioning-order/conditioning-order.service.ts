@@ -166,6 +166,8 @@ export class ConditioningOrderService {
             etiquetas: { where: { deletedAt: null }, orderBy: { fechaSacrificio: 'asc' }, take: 1, select: { fechaSacrificio: true } },
           },
         },
+        // Producto recibido en posta (cargado de FrigoAPP): trae su propia fecha de sacrificio.
+        postaItem: { select: { fechaSacrificio: true } },
       },
     });
     const ver = await vistaProductosCliente(this.prisma, clienteId, items.map((i) => i.productId));
@@ -184,6 +186,7 @@ export class ConditioningOrderService {
         i.canastilla?.etiquetas[0]?.fechaSacrificio ??
         i.acondEtiqueta?.fechaSacrificio ??
         i.acondCanastilla?.etiquetas[0]?.fechaSacrificio ??
+        i.postaItem?.fechaSacrificio ??
         null,
     }));
   }

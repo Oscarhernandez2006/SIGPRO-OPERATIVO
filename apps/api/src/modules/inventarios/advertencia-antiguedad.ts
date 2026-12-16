@@ -67,7 +67,7 @@ export async function advertenciaAntiguedad(
       }),
       prisma.postaReceiptItem.findFirst({
         where: {
-          plantId, productId: seleccion.productId, fechaVencimiento: { lt: fecha }, despacho: { is: null },
+          plantId, productId: seleccion.productId, deletedAt: null, traslado: { is: null }, fechaVencimiento: { lt: fecha }, despacho: { is: null },
           receiptOrder: { clienteId, deletedAt: null, status: DispatchOrderStatus.facturado, bodegaId: { not: null } },
           ...(seleccion.postaItemId ? { id: { not: seleccion.postaItemId } } : {}),
         },

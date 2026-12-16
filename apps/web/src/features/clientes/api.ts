@@ -99,6 +99,8 @@ export interface Bodega {
   code: number;
   nombre: string;
   active: boolean;
+  /** Bodega predeterminada del cliente (se marca en el administrativo → Clientes): sale escogida en los selectores. */
+  predeterminada?: boolean;
 }
 
 export function useBodegas(clienteId: string) {

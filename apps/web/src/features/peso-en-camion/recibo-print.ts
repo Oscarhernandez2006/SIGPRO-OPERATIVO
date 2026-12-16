@@ -4,9 +4,12 @@ import autoTable from 'jspdf-autotable';
 export interface ReciboData {
   guia: string;
   fecha: string;
+  /** Fecha y hora del peso de báscula de entrada (ingreso del camión). */
+  fechaIngreso: string;
+  /** Fecha y hora del peso de báscula de salida. */
+  fechaSalida: string;
   proveedor: string;
   procedencia: string;
-  ciudad: string;
   cliente: string;
   referencia: string;
   placa: string;
@@ -41,6 +44,25 @@ function loadImage(url: string): Promise<HTMLImageElement | null> {
 function finalY(doc: jsPDF): number {
   return (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable
     .finalY;
+}
+
+/** Fecha y hora de Bogotá como en el recibo: 2026-12-15 08:14. */
+export function fechaHoraRecibo(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Bogota',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    })
+      .formatToParts(new Date(iso))
+      .map((x) => [x.type, x.value]),
+  );
+  return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}`;
 }
 
 /** Genera y descarga el recibo como PDF: informerecibovehiculo{fecha}.pdf */
@@ -134,17 +156,17 @@ export async function downloadReciboPdf(d: ReciboData) {
         { content: 'PROCEDENCIA', styles: lbl },
       ],
       [
-        { content: d.fecha || '—', styles: val },
+        { content: d.fechaIngreso || d.fecha || '—', styles: val },
         { content: d.proveedor || '—', styles: val },
         { content: d.procedencia || '—', styles: val },
       ],
       [
-        { content: 'CIUDAD', styles: lbl },
+        { content: 'FECHA DE SALIDA', styles: lbl },
         { content: 'CLIENTE', styles: lbl },
         { content: 'REFERENCIA', styles: lbl },
       ],
       [
-        { content: d.ciudad || '', styles: val },
+        { content: d.fechaSalida || '—', styles: val },
         { content: d.cliente || '—', styles: val },
         { content: d.referencia || '—', styles: val },
       ],

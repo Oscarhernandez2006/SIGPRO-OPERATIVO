@@ -92,7 +92,7 @@ export function SelectBodega({
   className,
   retoma,
 }: {
-  bodegas: { id: string; code: number | string; nombre: string }[];
+  bodegas: { id: string; code: number | string; nombre: string; predeterminada?: boolean }[];
   cargando?: boolean;
   value: string;
   onChange: (id: string) => void;
@@ -119,6 +119,7 @@ export function SelectBodega({
         {bodegas.map((b) => (
           <option key={b.id} value={b.id}>
             {b.code} - {b.nombre}
+            {b.predeterminada ? ' ★' : ''}
           </option>
         ))}
       </select>

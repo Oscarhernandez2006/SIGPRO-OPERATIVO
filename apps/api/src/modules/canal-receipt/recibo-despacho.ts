@@ -10,10 +10,41 @@ export function parseReciboCanal(barcode: string) {
   return m ? { receiptNumber: Number(m[1]), codigo: Number(m[2]) } : null;
 }
 
-/** Rótulo de Recibo en Posta: `RP{orden}-{registro}` (RP1-01). */
+/** Rótulo de Recibo en Posta: `RP{orden}-{registro}` (RP1-01). El lector puede cambiar el guion por otro signo. */
 export function parseReciboPosta(barcode: string) {
-  const m = barcode.trim().toUpperCase().match(/^RP(\d+)-(\d+)$/);
+  const m = barcode.trim().toUpperCase().match(/^RP(\d+)[^0-9A-Z](\d+)$/);
   return m ? { receiptNumber: Number(m[1]), codigo: Number(m[2]) } : null;
+}
+
+/**
+ * Rótulo de FrigoAPP: el código impreso en los productos que se cargaron desde FrigoAPP, guardado
+ * como lote del registro del recibo posta (25622-3021). El lector puede mandarlo con el guion, sin
+ * él o con otro signo en su lugar (25622'3021, 256223021): devuelve los lotes con que puede estar
+ * guardado, o null si no tiene forma de rótulo de FrigoAPP. Los códigos del software no chocan:
+ * son de 8 dígitos o empiezan por OP/OC/RP/RC.
+ */
+export function lotesFrigoApp(barcode: string): string[] | null {
+  const v = barcode.trim().toUpperCase();
+  const conSigno = /^(\d{4,6})[^0-9A-Z](\d{3,5})$/.exec(v);
+  if (conSigno) return [`${conSigno[1]}-${conSigno[2]}`];
+  if (!/^\d{9,11}$/.test(v)) return null;
+  const lotes: string[] = [];
+  for (let k = 4; k <= 6; k++) if (v.length - k >= 3 && v.length - k <= 5) lotes.push(`${v.slice(0, k)}-${v.slice(k)}`);
+  return lotes;
+}
+
+/** Producto recibido en posta por su rótulo RP o por el de FrigoAPP (null si el código no es de ninguno). */
+export function wherePostaPorCodigo(plantId: string, barcode: string): Prisma.PostaReceiptItemWhereInput | null {
+  const rp = parseReciboPosta(barcode);
+  if (rp) return { plantId, codigo: rp.codigo, receiptOrder: { receiptNumber: rp.receiptNumber, plantId, deletedAt: null } };
+  const lotes = lotesFrigoApp(barcode);
+  if (lotes) return { plantId, lote: { in: lotes }, receiptOrder: { plantId, deletedAt: null } };
+  return null;
+}
+
+/** Si un rótulo de FrigoAPP quedó repetido, se toma el registro que sigue en inventario. */
+export function elegirPosta<T extends { deletedAt: Date | null; despacho: unknown; traslado?: unknown }>(xs: T[]): T | null {
+  return xs.find((x) => !x.deletedAt && !x.despacho && !x.traslado) ?? xs.find((x) => !x.deletedAt) ?? xs[0] ?? null;
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');

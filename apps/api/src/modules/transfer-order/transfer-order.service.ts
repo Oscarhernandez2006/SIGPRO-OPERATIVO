@@ -7,6 +7,7 @@ import {
 import { ConditioningProceso, DispatchOrderStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { normalizarCodigoBarras, tipoCodigoBarras } from '../../common/codigo-barras';
+import { elegirPosta, piezaRP, wherePostaPorCodigo } from '../canal-receipt/recibo-despacho';
 import type { AuthContext } from '../../common/auth/auth-context';
 import { verificarPinSupervisor } from '../../common/auth/supervisor-pin';
 import { PLANT_DAY_CUTOFF_HOUR, plantDateOnly } from '../../common/plant-date';
@@ -281,8 +282,11 @@ export class TransferOrderService {
    * cliente de la orden y que no est\u00e9 ya trasladada (ni ella ni su canastilla o sus piezas).
    */
   private async resolverEtiqueta(db: Db, ctx: AuthContext, ot: OrdenTraslado, codigo: string) {
-    const valor = normalizarCodigoBarras(codigo);
     const ya = (otNumber: number) => `ya est\u00e1 en la orden de traslado ${formatOT(otNumber)}`;
+    // Producto recibido en posta (cargado de FrigoAPP): por su rótulo RP o el de FrigoAPP.
+    const wherePosta = wherePostaPorCodigo(ctx.plantId, codigo);
+    if (wherePosta) return this.resolverPosta(db, codigo.trim().toUpperCase(), wherePosta, ya);
+    const valor = normalizarCodigoBarras(codigo);
     const tipo = await tipoCodigoBarras(db, ctx.plantId, valor);
     if (tipo === 'acondCanastilla') return this.resolverCanastillaAcond(db, ctx, valor, ya);
     if (tipo === 'acondicionamiento') return this.resolverPaqueteAcond(db, ctx, valor, ya);
@@ -331,6 +335,7 @@ export class TransferOrderService {
         canastillaId: c.id,
         acondEtiquetaId: null,
         acondCanastillaId: null,
+        postaItemId: null,
         codigo: valor,
         productId: c.productId,
         productoCodigo: product.codigo,
@@ -376,6 +381,7 @@ export class TransferOrderService {
       canastillaId: null,
       acondEtiquetaId: null,
       acondCanastillaId: null,
+      postaItemId: null,
       codigo: valor,
       productId: e.productId,
       productoCodigo: e.product.codigo,
@@ -424,6 +430,7 @@ export class TransferOrderService {
       canastillaId: null,
       acondEtiquetaId: null,
       acondCanastillaId: c.id,
+      postaItemId: null,
       codigo: valor,
       productId: c.productId,
       productoCodigo: product.codigo,
@@ -463,6 +470,7 @@ export class TransferOrderService {
       canastillaId: null,
       acondEtiquetaId: e.id,
       acondCanastillaId: null,
+      postaItemId: null,
       codigo: valor,
       productId: e.productId,
       productoCodigo: e.product.codigo,
@@ -472,6 +480,57 @@ export class TransferOrderService {
       unds: 1,
       netoEtiquetaKg: Number(e.netoKg),
       taraEtiquetaKg: Number(e.taraKg),
+    };
+  }
+
+  /**
+   * Producto recibido en posta (cargado de FrigoAPP) que pasa a proceso: su recibo cerrado, sin
+   * eliminar, despachar ni trasladar. Se registra con su rótulo RP; el de FrigoAPP queda como lote.
+   */
+  private async resolverPosta(db: Db, valor: string, where: Prisma.PostaReceiptItemWhereInput, ya: (otNumber: number) => string) {
+    const p = elegirPosta(
+      await db.postaReceiptItem.findMany({
+        where,
+        select: {
+          id: true,
+          codigo: true,
+          netoKg: true,
+          taraKg: true,
+          piezas: true,
+          productId: true,
+          deletedAt: true,
+          motivoEliminacion: true,
+          product: { select: { codigo: true, nombre: true } },
+          receiptOrder: { select: { receiptNumber: true, status: true, bodegaId: true } },
+          despacho: despachoSelect,
+          traslado: trasladoSelect,
+        },
+      }),
+    );
+    if (!p) throw new NotFoundException(`No se encontró el producto ${valor} en los recibos posta.`);
+    const rp = piezaRP(p.receiptOrder.receiptNumber, p.codigo);
+    if (p.deletedAt) throw new BadRequestException(`El producto ${valor} fue eliminado del inventario${p.motivoEliminacion ? ` (${p.motivoEliminacion})` : ''}.`);
+    if (p.receiptOrder.status !== DispatchOrderStatus.facturado || !p.receiptOrder.bodegaId) {
+      throw new BadRequestException(`${rp} aún no está en inventario: primero se debe cerrar su orden de recibo RP${p.receiptOrder.receiptNumber}.`);
+    }
+    if (p.despacho) throw new ConflictException(`El producto ${valor} ${despachada(p.despacho.canalDispatchOrder.dcNumber)}.`);
+    if (p.traslado) throw new ConflictException(`El producto ${valor} ${ya(p.traslado.transferOrder.otNumber)}.`);
+    return {
+      tipo: 'pieza' as const,
+      etiquetaId: null,
+      canastillaId: null,
+      acondEtiquetaId: null,
+      acondCanastillaId: null,
+      postaItemId: p.id,
+      codigo: rp,
+      productId: p.productId,
+      productoCodigo: p.product.codigo,
+      productoNombre: p.product.nombre,
+      pieza: p.codigo,
+      canastillaNumero: null,
+      unds: p.piezas,
+      netoEtiquetaKg: Number(p.netoKg),
+      taraEtiquetaKg: Number(p.taraKg),
     };
   }
 
@@ -560,6 +619,7 @@ export class TransferOrderService {
                   canastillaId: info.canastillaId,
                   acondEtiquetaId: info.acondEtiquetaId,
                   acondCanastillaId: info.acondCanastillaId,
+                  postaItemId: info.postaItemId,
                   codigo: info.codigo,
                   productId: info.productId,
                   unds: info.unds,
@@ -660,11 +720,14 @@ const itemSelect = {
   createdAt: true,
   product: { select: { codigo: true, nombre: true } },
   arrume: { select: { terminadoAt: true } },
+  // Producto recibido en posta: su rótulo de FrigoAPP (lote), para reconocerlo al pistolearlo.
+  postaItem: { select: { lote: true } },
 } as const;
 
 const itemDto = (i: Prisma.TransferOrderItemGetPayload<{ select: typeof itemSelect }>) => ({
   id: i.id,
   codigo: i.codigo,
+  lote: i.postaItem?.lote ?? null,
   tipo: i.etiquetaId || i.acondEtiquetaId ? ('pieza' as const) : ('canastilla' as const),
   /** Producto que ya venía de un acondicionamiento (vuelve a proceso). */
   reacondicionado: !!(i.acondEtiquetaId || i.acondCanastillaId),

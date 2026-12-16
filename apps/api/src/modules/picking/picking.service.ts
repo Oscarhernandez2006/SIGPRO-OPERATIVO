@@ -9,6 +9,7 @@ import { DispatchOrderStatus, PickingStatus, Prisma, UserRole } from '@prisma/cl
 import { PrismaService } from '../../prisma/prisma.service';
 import type { AuthContext } from '../../common/auth/auth-context';
 import { CODIGO_BARRAS_RE } from '../../common/codigo-barras';
+import { wherePostaPorCodigo } from '../canal-receipt/recibo-despacho';
 import { DespachoPostaService } from '../canal-dispatch-order/despacho-posta.service';
 import { TransferOrderService } from '../transfer-order/transfer-order.service';
 import type { AgregarPickingDto, GuardarPreordenDto, ImportarOrdenesCompraDto } from './picking.dto';
@@ -596,8 +597,8 @@ export class PickingService {
     const tipo = ref.tipo;
     const o = await this.ordenActiva(ctx, tipo, ref.ordenId);
     const codigo = dto.codigo.trim().toUpperCase();
-    if (tipo === 'traslado' && !CODIGO_TRASLADO.test(codigo)) {
-      throw new BadRequestException('Código de barras no válido: en traslado solo van piezas o canastillas de Rotulado.');
+    if (tipo === 'traslado' && !CODIGO_TRASLADO.test(codigo) && !wherePostaPorCodigo(ctx.plantId, codigo)) {
+      throw new BadRequestException('Código de barras no válido: en traslado van piezas o canastillas de Rotulado y productos recibidos en posta (RP o rótulo de FrigoAPP).');
     }
     // Valida cliente, que exista y que no esté ya despachado/trasladado.
     const info =
