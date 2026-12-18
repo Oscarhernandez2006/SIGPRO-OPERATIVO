@@ -204,6 +204,14 @@ export function useCerrarCanastillaAcond(ocId: string) {
   });
 }
 
+export async function reservarCodigoCanastillaTirilla(ocId: string, estacion?: string | null) {
+  return (
+    await api.post<{ codigo: string }>(`/conditioning-orders/${ocId}/rotulado/tirilla/codigo-canastilla`, {
+      estacion: estacion || undefined,
+    })
+  ).data.codigo;
+}
+
 export interface CrearEtiquetaAcondInput {
   productId: string;
   tiendaId: string;

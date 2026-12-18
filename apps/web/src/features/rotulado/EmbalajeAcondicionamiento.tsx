@@ -15,6 +15,7 @@ import { useDevice } from '../device/device-context';
 import { registrarReimpresion } from '../registrar/orden-produccion-api';
 import {
   formatOC,
+  reservarCodigoCanastillaTirilla,
   useBorrarEtiquetaAcond,
   useCerrarCanastillaAcond,
   useCrearEtiquetaAcond,
@@ -27,6 +28,7 @@ import {
 } from '../registrar/orden-acondicionamiento-api';
 import {
   generarEtiquetaDesposteZpl,
+  generarTirillaConCanastillaZpl,
   obtenerLogoEtiquetaZpl,
   type EtiquetaDesposteDatos,
 } from './etiqueta-desposte-zpl';
@@ -212,6 +214,7 @@ export function EmbalajeAcondicionamiento({
   const [piezasTirilla, setPiezasTirilla] = useState('');
   const [tecladoTirilla, setTecladoTirilla] = useState(false);
   const [errorTirilla, setErrorTirilla] = useState<string | null>(null);
+  const [codigoCanastillaTirilla, setCodigoCanastillaTirilla] = useState<string | null>(null);
 
   // RETOMA: la etiqueta sale como si fuera para Agropecuaria (su tienda principal y su vista del
   // producto: PLU/nombre y conservación). La OC y el informe siguen siendo del cliente.
@@ -329,8 +332,8 @@ export function EmbalajeAcondicionamiento({
       setAlerta({ id: Date.now(), texto: 'Ingresa la referencia para imprimir la tirilla.' });
       return;
     }
-    if (!Number.isFinite(netoKg) || netoKg <= 0) {
-      setAlerta({ id: Date.now(), texto: 'Ingresa un peso neto mayor que cero para la tirilla.' });
+    if (!Number.isFinite(netoKg) || Number(netoKg.toFixed(2)) <= 0) {
+      setAlerta({ id: Date.now(), texto: 'Ingresa un peso neto de al menos 0.01 kg para la tirilla.' });
       return;
     }
     if (!impresora) {
@@ -344,6 +347,7 @@ export function EmbalajeAcondicionamiento({
     setPiezasTirilla('');
     setTecladoTirilla(false);
     setErrorTirilla(null);
+    setCodigoCanastillaTirilla(null);
     setTirillaAbierta(true);
   }
 
@@ -354,7 +358,8 @@ export function EmbalajeAcondicionamiento({
       setErrorTirilla('Ingresa una cantidad entera entre 1 y 9999.');
       return;
     }
-    if (!ref.trim() || !Number.isFinite(netoKg) || netoKg <= 0 || !impresora) {
+    const netoPorPieza = Number(netoKg.toFixed(2));
+    if (!ref.trim() || !Number.isFinite(netoPorPieza) || netoPorPieza <= 0 || !impresora) {
       setErrorTirilla('Verifica la referencia, el peso neto y la impresora.');
       return;
     }
@@ -363,7 +368,9 @@ export function EmbalajeAcondicionamiento({
     try {
       const logo = await obtenerLogoEtiquetaZpl();
       const destino = retoma && tiendaRetoma ? tiendaRetoma : tienda;
-      const zpl = generarEtiquetaDesposteZpl({
+      const codigoCanastilla = codigoCanastillaTirilla ?? await reservarCodigoCanastillaTirilla(orden.id, equipo.estacion);
+      setCodigoCanastillaTirilla(codigoCanastilla);
+      const datos: EtiquetaDesposteDatos = {
         tienda: destino.codigo,
         tiendaNombre: destino.nombre,
         lote: formatOC(orden.ocNumber),
@@ -371,7 +378,7 @@ export function EmbalajeAcondicionamiento({
         productoNombre: nombreCliente(productoVista),
         empaque: alVacio ? 'AL VACIO' : 'A GRANEL',
         pieza: cantidad,
-        netoKg,
+        netoKg: netoPorPieza,
         taraKg,
         sacrificio: sacrificio ?? '',
         produccion: empaque,
@@ -380,8 +387,8 @@ export function EmbalajeAcondicionamiento({
         temperatura: temp,
         ref: ref.trim(),
         codigo: ref.trim(),
-        tirilla: { piezas: cantidad },
-      }, logo, cantidad);
+      };
+      const zpl = generarTirillaConCanastillaZpl(datos, codigoCanastilla, cantidad, logo);
       const resultado = await printRaw(impresora, zpl);
       if (!resultado.ok) {
         setErrorTirilla(resultado.error || 'No se pudo enviar la tirilla a la impresora.');
@@ -389,9 +396,9 @@ export function EmbalajeAcondicionamiento({
       }
       setTirillaAbierta(false);
       setTecladoTirilla(false);
-      setAlerta({ id: Date.now(), texto: `Se enviaron ${cantidad} etiquetas genéricas a la impresora.` });
+      setAlerta({ id: Date.now(), texto: `Se enviaron ${cantidad} etiquetas genéricas y la etiqueta de canastilla ${codigoCanastilla}.` });
     } catch (error) {
-      setErrorTirilla(error instanceof Error ? error.message : 'No se pudo enviar la tirilla a la impresora.');
+      setErrorTirilla(mensajeApi(error, 'No se pudo generar o enviar la tirilla a la impresora.'));
     } finally {
       setImprimiendo(false);
     }
@@ -939,7 +946,8 @@ export function EmbalajeAcondicionamiento({
           <div className="space-y-4">
             <p className="text-sm text-muted-foreground">
               Todas llevarán la referencia {ref} como código, {netoTexto} kg por etiqueta y la misma cantidad de piezas.
-              Son genéricas: no crean registros de inventario ni códigos únicos.
+              Al final se imprime una canastilla genérica con el peso total y un código reservado.
+              No crea inventario: el código de la canastilla no se puede despachar en SIGPRO.
             </p>
             <FieldBox label="Cantidad de piezas y etiquetas">
               <input
