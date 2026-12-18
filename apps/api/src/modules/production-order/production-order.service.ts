@@ -243,9 +243,8 @@ export class ProductionOrderService {
   }
 
   /**
-   * Estado de un producto en Rotulado: piezas que le tocan a cada tienda preparada
-   * (canales asignadas × piezas por canal), lo ya etiquetado y la canastilla abierta de la
-   * estación (cada estación llena la suya; las tiendas se completan entre todas).
+   * Estado de un producto en Rotulado: tiendas del cliente, piezas etiquetadas y canastilla
+   * abierta de la estación. Las cantidades preparadas siguen disponibles como referencia.
    */
   async estadoProducto(
     db: Db,
@@ -265,10 +264,14 @@ export class ProductionOrderService {
     });
     if (!cp) throw new BadRequestException('El producto no está en Piezas Desposte del cliente.');
 
-    const [prep, conteo, abierta, ultimaCerrada] = await Promise.all([
+    const [prep, tiendasCliente, conteo, abierta, ultimaCerrada] = await Promise.all([
       db.productionOrderTienda.findMany({
         where: { productionOrderId },
         select: { cantidad: true, tienda: { select: { id: true, codigo: true, nombre: true } } },
+      }),
+      db.clienteTienda.findMany({
+        where: { clienteId: order.clienteId, active: true },
+        select: { id: true, codigo: true, nombre: true },
       }),
       db.rotuladoEtiqueta.groupBy({
         by: ['tiendaId', 'sobrante'],
@@ -293,33 +296,23 @@ export class ProductionOrderService {
     ]);
     const contar = (tiendaId: string, sobrante: boolean) =>
       conteo.find((c) => c.tiendaId === tiendaId && c.sobrante === sobrante)?._count._all ?? 0;
-    const tiendas = prep
-      .sort((a, b) => a.tienda.codigo.localeCompare(b.tienda.codigo, 'es', { numeric: true }))
-      .map((p) => ({
-        tiendaId: p.tienda.id,
-        codigo: p.tienda.codigo,
-        nombre: p.tienda.nombre,
-        canales: p.cantidad,
-        requeridas: p.cantidad * cp.piezasPorCanal,
-        etiquetadas: contar(p.tienda.id, false),
-        sobrantes: contar(p.tienda.id, true),
+    if (abierta?.etiquetas.length && !tiendasCliente.some((t) => t.id === abierta.tiendaId)) {
+      tiendasCliente.push({ id: abierta.tiendaId, ...abierta.tienda });
+    }
+    const tiendas = tiendasCliente
+      .sort((a, b) => a.codigo.localeCompare(b.codigo, 'es', { numeric: true }))
+      .map((t) => ({
+        tiendaId: t.id,
+        codigo: t.codigo,
+        nombre: t.nombre,
+        canales: prep.find((p) => p.tienda.id === t.id)?.cantidad ?? 0,
+        requeridas: (prep.find((p) => p.tienda.id === t.id)?.cantidad ?? 0) * cp.piezasPorCanal,
+        etiquetadas: contar(t.id, false),
+        sobrantes: contar(t.id, true),
       }));
     const siguiente = tiendas.find((t) => t.etiquetadas < t.requeridas) ?? null;
-    const faltan = (tiendaId: string) => {
-      const t = tiendas.find((x) => x.tiendaId === tiendaId);
-      return t ? Math.max(t.requeridas - t.etiquetadas, 0) : 0;
-    };
     const canastilla = abierta ? canastillaDto(abierta) : null;
-    // La canastilla se llena hasta Unds x caja o hasta lo que aún le falta a su tienda
-    // (lo que sea menor); las de sobrantes solo tienen el tope de la caja.
-    const capacidadCanastilla =
-      canastilla && canastilla.unds > 0
-        ? canastilla.sobrantes > 0
-          ? cp.undsPorCaja
-          : Math.min(cp.undsPorCaja, canastilla.unds + faltan(canastilla.tiendaId))
-        : siguiente
-          ? Math.min(cp.undsPorCaja, faltan(siguiente.tiendaId))
-          : cp.undsPorCaja;
+    const capacidadCanastilla = cp.undsPorCaja;
     return {
       activa: order.status === DispatchOrderStatus.activo,
       clienteId: order.clienteId,
@@ -431,29 +424,18 @@ export class ProductionOrderService {
     });
   }
 
-  /** La pieza debe ir a la tienda que toca (o ser sobrante) y caber en la canastilla abierta. */
+  /** La pieza debe ir a una tienda del cliente y caber en la canastilla abierta. */
   private validarDestino(
     estado: EstadoRotulado,
     tiendaId: string,
-    sobrante: boolean,
     taraKg?: number,
   ) {
     if (!estado.activa) throw new BadRequestException('La orden de producción no está activa.');
     if (!estado.tiendas.length) {
-      throw new BadRequestException('La orden no tiene tiendas preparadas; no se puede despostar.');
+      throw new BadRequestException('El cliente no tiene tiendas activas; no se puede despostar.');
     }
     const tienda = estado.tiendas.find((t) => t.tiendaId === tiendaId);
-    if (!tienda) throw new BadRequestException('La tienda no está en la preparación de la orden.');
-    const siguiente = estado.tiendas.find((t) => t.tiendaId === estado.siguienteTiendaId);
-    if (sobrante) {
-      if (siguiente) {
-        throw new BadRequestException(`Aún faltan piezas para la tienda ${siguiente.codigo}; no es sobrante.`);
-      }
-    } else if (!siguiente) {
-      throw new BadRequestException('Todas las tiendas completaron este producto.');
-    } else if (siguiente.tiendaId !== tiendaId) {
-      throw new BadRequestException(`Esta pieza le toca a la tienda ${siguiente.codigo}.`);
-    }
+    if (!tienda) throw new BadRequestException('La tienda no pertenece al cliente o está inactiva.');
     const c = estado.canastilla;
     if (c && c.unds > 0) {
       if (c.tiendaId !== tiendaId) {
@@ -463,9 +445,7 @@ export class ProductionOrderService {
       }
       if (c.unds >= estado.capacidadCanastilla) {
         throw new BadRequestException(
-          estado.capacidadCanastilla < estado.undsPorCaja
-            ? `La tienda ${c.tiendaCodigo} ya completó su pedido. Cierra la canastilla N.º ${c.numero} con el botón de caja.`
-            : `La canastilla N.º ${c.numero} está llena (${c.unds}/${estado.undsPorCaja}). Ciérrala con el botón de caja.`,
+          `La canastilla N.º ${c.numero} está llena (${c.unds}/${estado.undsPorCaja}). Ciérrala con el botón de caja.`,
         );
       }
       if (
@@ -492,7 +472,7 @@ export class ProductionOrderService {
       dto.productId,
       estacionDe(dto.estacion),
     );
-    this.validarDestino(estado, dto.tiendaId, dto.sobrante ?? false, dto.taraKg);
+    this.validarDestino(estado, dto.tiendaId, dto.taraKg);
 
     // La estación (1-9, registrada en Parámetros estación) numera sus piezas y sus códigos de barras.
     const estacion = await estacionParaCodigo(this.prisma, ctx.plantId, dto.estacion);
@@ -567,7 +547,7 @@ export class ProductionOrderService {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`rot:${productionOrderId}:${dto.productId}`}))`;
         const duena = estacionDe(dto.estacion);
         const estado = await this.estadoProducto(tx, ctx, productionOrderId, dto.productId, duena);
-        this.validarDestino(estado, dto.tiendaId, dto.sobrante ?? false, dto.taraKg);
+        this.validarDestino(estado, dto.tiendaId, dto.taraKg);
 
         let canastillaId = estado.canastilla?.id;
         if (
