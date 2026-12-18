@@ -158,6 +158,8 @@ export function EmbalajeAcondicionamiento({
   const [tara, setTara] = useState(memoria.tara ?? '0.00');
   const [tecladoTara, setTecladoTara] = useState(false);
   const [tecladoBruto, setTecladoBruto] = useState(false);
+  const [tecladoNeto, setTecladoNeto] = useState(false);
+  const [netoManual, setNetoManual] = useState<string | null>(null);
   const [ref, setRef] = useState(memoria.ref ?? '');
   useEffect(() => {
     guardarMemoriaEmbalaje(orden.id, { alVacio, tara, ref });
@@ -231,6 +233,12 @@ export function EmbalajeAcondicionamiento({
   // Al vacío el neto es el bruto completo (la tara de la canastilla sale aparte en la etiqueta).
   const netoKg = alVacio ? brutoKg : Math.max(brutoKg - taraKg, 0);
   const netoTexto = netoKg.toFixed(2);
+  function editarNeto(valor: string) {
+    const texto = soloDecimal(valor).slice(0, 10).replace(/(\.\d{2})\d+$/, '$1');
+    setNetoManual(texto);
+    const neto = texto === '.' ? 0 : Number(texto);
+    setBruto(String(Number((neto + (alVacio ? 0 : taraKg)).toFixed(5))));
+  }
   const ultima = etiquetas[0] ?? null;
   const prefijo = orden.cliente.nit ?? '';
 
@@ -255,7 +263,10 @@ export function EmbalajeAcondicionamiento({
     canastilla?.taraPaquetes != null && Math.abs(Number(taraKg.toFixed(2)) - canastilla.taraPaquetes) > 0.001;
   // Todos los paquetes de una canastilla llevan la tara de la canastilla.
   useEffect(() => {
-    if (canastilla?.taraPaquetes != null) setTara(canastilla.taraPaquetes.toFixed(2));
+    if (canastilla?.taraPaquetes != null) {
+      setTara(canastilla.taraPaquetes.toFixed(2));
+      setNetoManual(null);
+    }
   }, [canastilla?.id, canastilla?.taraPaquetes]);
   const [confirmarBorrado, setConfirmarBorrado] = useState<EtiquetaAcond | null>(null);
 
@@ -599,7 +610,7 @@ export function EmbalajeAcondicionamiento({
                 ].map((o) => (
                   <button
                     key={o.t}
-                    onClick={() => setAlVacio(o.v)}
+                    onClick={() => { setAlVacio(o.v); setNetoManual(null); }}
                     aria-pressed={alVacio === o.v}
                     className={cn(
                       'h-9 rounded-md px-3 text-sm font-semibold uppercase transition-colors',
@@ -664,10 +675,6 @@ export function EmbalajeAcondicionamiento({
                 Borrar #{filaSel.pieza}
               </Button>
             )}
-            <Button type="button" variant="outline" className="h-12 text-base" onClick={abrirTirilla} disabled={imprimiendo}>
-              <Printer className="size-5" />
-              Etiquetas en tirilla
-            </Button>
           </div>
           <div className="scrollbar-app min-h-0 flex-1 overflow-auto text-sm">
             <table className="w-full whitespace-nowrap tabular-nums">
@@ -771,7 +778,7 @@ export function EmbalajeAcondicionamiento({
           <FieldBox label="Tara (kg)">
             <input
               value={tara}
-              onChange={(e) => setTara(soloDecimal(e.target.value))}
+              onChange={(e) => { setTara(soloDecimal(e.target.value)); setNetoManual(null); }}
               onClick={() => setTecladoTara(true)}
               inputMode="none"
               className={cn(
@@ -779,42 +786,47 @@ export function EmbalajeAcondicionamiento({
                 taraDistinta && 'text-red-600',
               )}
             />
-            {tecladoTara && <NumericKeypad value={tara} onChange={setTara} onClose={() => setTecladoTara(false)} />}
+            {tecladoTara && <NumericKeypad value={tara} onChange={(v) => { setTara(v); setNetoManual(null); }} onClose={() => setTecladoTara(false)} />}
           </FieldBox>
           <FieldBox label="Bruto (kg)">
             <input
               value={bruto}
-              onChange={(e) => setBruto(soloDecimal(e.target.value))}
+              onChange={(e) => { setBruto(soloDecimal(e.target.value)); setNetoManual(null); }}
               onClick={() => setTecladoBruto(true)}
               inputMode="none"
               title="Digita el peso o léelo de la báscula"
               className="h-10 w-full bg-transparent text-center text-xl font-bold tabular-nums lg:text-2xl outline-none"
             />
-            {tecladoBruto && <NumericKeypad value={bruto} onChange={setBruto} onClose={() => setTecladoBruto(false)} />}
+            {tecladoBruto && <NumericKeypad value={bruto} onChange={(v) => { setBruto(v); setNetoManual(null); }} onClose={() => setTecladoBruto(false)} />}
           </FieldBox>
         </div>
         {taraDistinta && (
           <p className="-mt-1 text-xs font-medium text-red-600">La tara no coincide con la de la caja abierta.</p>
         )}
 
-        {/* Neto: calculado, no se puede digitar */}
         <div>
-          <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Neto</span>
+          <label htmlFor="neto-acondicionamiento" className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Neto</label>
           <div
-            title={
-              alVacio
-                ? 'Al vacío: el neto es el bruto completo (la tara de la bolsa sale aparte en la etiqueta)'
-                : 'Se calcula como bruto − tara'
-            }
+            title="Puedes digitar el neto; el bruto se ajusta según la tara y el empaque."
             className="mt-1 flex items-baseline justify-end gap-2 rounded-xl border-2 border-primary/40 bg-muted/30 px-4 py-3"
           >
-            <span className="text-3xl font-bold tabular-nums lg:text-4xl xl:text-5xl">{netoTexto}</span>
+            <input
+              id="neto-acondicionamiento"
+              value={netoManual ?? netoTexto}
+              onChange={(e) => editarNeto(e.target.value)}
+              onClick={() => setTecladoNeto(true)}
+              onBlur={() => setNetoManual(null)}
+              inputMode="none"
+              maxLength={10}
+              className="min-w-0 w-full bg-transparent text-right text-3xl font-bold tabular-nums outline-none lg:text-4xl xl:text-5xl"
+            />
             <span className="text-xl font-semibold text-muted-foreground">kg</span>
+            {tecladoNeto && <NumericKeypad value={netoManual ?? netoTexto} onChange={editarNeto} onClose={() => { setTecladoNeto(false); setNetoManual(null); }} />}
           </div>
         </div>
         {error && <p className="-mt-1 text-xs font-medium text-red-600">{error}</p>}
 
-        <Button variant="outline" className="h-12 text-base" onClick={() => void leerBascula()} disabled={leyendo}>
+        <Button variant="outline" className="h-12 text-base" onClick={() => { setNetoManual(null); void leerBascula(); }} disabled={leyendo}>
           {leyendo ? <LoaderCircle className="size-5 animate-spin" /> : <Gauge className="size-5" />}
           {leyendo ? 'Esperando peso estable…' : 'Leer báscula'}
         </Button>
@@ -860,6 +872,10 @@ export function EmbalajeAcondicionamiento({
             Registrar caja
           </Button>
         )}
+        <Button type="button" variant="outline" className="h-12 text-base" onClick={abrirTirilla} disabled={imprimiendo}>
+          <Printer className="size-5" />
+          Etiquetas en tirilla
+        </Button>
         {/* A granel la caja se cierra sola; si quedó abierta (p. ej. falló la impresión), se cierra aquí. */}
         {!alVacio && !seleccionada && canastilla && (
           <Button

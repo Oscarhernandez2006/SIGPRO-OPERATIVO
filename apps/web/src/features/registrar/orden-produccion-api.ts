@@ -193,7 +193,7 @@ export interface EstadoRotulado {
   activa: boolean;
   piezasPorCanal: number;
   undsPorCaja: number;
-  /** Tope de la canastilla actual: Unds x caja o lo que le falta a la tienda (lo menor). */
+  /** Tope de piezas de la canastilla. */
   capacidadCanastilla: number;
   tiendas: {
     tiendaId: string;
