@@ -95,15 +95,7 @@ function bloqueoCanastilla(estado: EstadoRotulado | undefined) {
   const c = estado?.canastilla;
   if (!estado || !c || c.unds === 0) return null;
   if (c.unds >= estado.capacidadCanastilla) {
-    if (estado.capacidadCanastilla < estado.undsPorCaja) {
-      const t = estado.tiendas.find((x) => x.tiendaId === c.tiendaId);
-      return `La tienda ${c.tiendaCodigo} completó su pedido (${t?.etiquetadas ?? c.unds}/${t?.requeridas ?? c.unds}). Cierra la caja.`;
-    }
     return `Caja llena (${c.unds}/${estado.undsPorCaja}). Ciérrala con el botón de caja.`;
-  }
-  const sig = estado.tiendas.find((t) => t.tiendaId === estado.siguienteTiendaId);
-  if (sig && sig.tiendaId !== c.tiendaId) {
-    return `La tienda ${c.tiendaCodigo} completó este producto. Cierra la caja para seguir con la tienda ${sig.codigo}.`;
   }
   return null;
 }
@@ -182,7 +174,7 @@ export function EmbalajeDesposte({
   const cerrarCanastilla = useCerrarCanastilla(orden.id, producto.id);
   const [seleccionada, setSeleccionada] = useState<string | null>(null);
   const { exigir } = usePermiso('/rotulado-desposte');
-  const [pidiendoSobrante, setPidiendoSobrante] = useState(false);
+  const [tiendaId, setTiendaId] = useState('');
   const [confirmarBorrado, setConfirmarBorrado] = useState<EtiquetaRotulado | null>(null);
 
   function borrar(etiquetaId: string, reabrir: boolean) {
@@ -243,12 +235,9 @@ export function EmbalajeDesposte({
   const ultimaCanastilla = estado?.ultimaCanastilla ?? null;
   const ultimaEsCanastilla =
     !!ultimaCanastilla?.cerradaAt && (!ultima || ultimaCanastilla.cerradaAt > ultima.createdAt);
-  // Tienda a la que va la siguiente pieza (en orden de código hasta completar cada una).
-  const siguiente = estado?.tiendas.find((t) => t.tiendaId === estado.siguienteTiendaId) ?? null;
   const canastilla = estado?.canastilla?.unds ? estado.canastilla : null;
   const tiendaVista =
-    siguiente ?? estado?.tiendas.find((t) => t.tiendaId === canastilla?.tiendaId) ?? null;
-  const todasCompletas = !!estado && !siguiente;
+    estado?.tiendas.find((t) => t.tiendaId === (canastilla?.tiendaId ?? tiendaId)) ?? null;
   const bloqueo = bloqueoCanastilla(estado);
   const taraDistinta =
     canastilla?.taraPiezas != null && Math.abs(Number(taraKg.toFixed(2)) - canastilla.taraPiezas) > 0.001;
@@ -426,12 +415,11 @@ export function EmbalajeDesposte({
       setAlerta({ id: Date.now(), texto: 'No se encontró la fecha de sacrificio de la orden.' });
       return;
     }
-    if (siguiente) {
-      await etiquetarEn(siguiente.tiendaId, siguiente.codigo, false);
-    } else {
-      // Todas las tiendas completas: el operario decide a qué tienda va el sobrante.
-      setPidiendoSobrante(true);
+    if (!tiendaVista) {
+      setAlerta({ id: Date.now(), texto: 'Selecciona la tienda para etiquetar.' });
+      return;
     }
+    await etiquetarEn(tiendaVista.tiendaId, tiendaVista.codigo, false);
   }
 
   /** A granel: pesa la caja, registra 1 pieza (sin etiqueta de pieza) y cierra enseguida (2 etiquetas de caja). */
@@ -453,11 +441,11 @@ export function EmbalajeDesposte({
       setAlerta({ id: Date.now(), texto: 'No se encontró la fecha de sacrificio de la orden.' });
       return;
     }
-    if (siguiente) {
-      await etiquetarEn(siguiente.tiendaId, siguiente.codigo, false, true);
-    } else {
-      setPidiendoSobrante(true);
+    if (!tiendaVista) {
+      setAlerta({ id: Date.now(), texto: 'Selecciona la tienda para registrar la caja.' });
+      return;
     }
+    await etiquetarEn(tiendaVista.tiendaId, tiendaVista.codigo, false, true);
   }
 
   async function etiquetarEn(tiendaId: string, tiendaCodigo: string, sobrante: boolean, caja = false) {
@@ -602,7 +590,7 @@ export function EmbalajeDesposte({
 
       {/* Centro: producto, configuración y etiquetas */}
       <div className="flex min-h-0 flex-col gap-3">
-        {/* Producto y tienda (la asigna el software según la preparación) */}
+        {/* Producto y tienda del cliente */}
         <div className="shrink-0 rounded-xl border border-border bg-card px-4 py-3 shadow-sm">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0">
@@ -612,49 +600,46 @@ export function EmbalajeDesposte({
                 <span className="tabular-nums">{formatOP(orden.opNumber)}</span>
               </div>
             </div>
-            <div className="text-right">
-              <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Tienda</div>
-              <div className="flex items-center justify-end gap-2 text-lg font-bold uppercase text-primary">
+            <div className="min-w-60">
+              <label htmlFor="tienda-desposte" className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Tienda</label>
+              <div className="flex items-center gap-2">
                 {estadoQuery.isLoading ? (
                   <LoaderCircle className="size-5 animate-spin text-muted-foreground" />
-                ) : tiendaVista ? (
-                  <span className="truncate">
-                    <span className="tabular-nums">{prefijo}-{tiendaVista.codigo}</span> · {tiendaVista.nombre}
-                  </span>
                 ) : (
-                  '—'
-                )}
-                {todasCompletas && (
-                  <span className="rounded-md bg-amber-400 px-2 py-0.5 text-xs font-bold text-amber-950">SOBRANTE</span>
+                  <select
+                    id="tienda-desposte"
+                    value={tiendaVista?.tiendaId ?? ''}
+                    onChange={(e) => setTiendaId(e.target.value)}
+                    disabled={!!canastilla || imprimiendo || !!registroPendiente}
+                    className="h-11 max-w-full rounded-md border border-input bg-background px-3 text-base font-semibold"
+                  >
+                    <option value="">Selecciona una tienda</option>
+                    {estado?.tiendas.map((t) => (
+                      <option key={t.tiendaId} value={t.tiendaId}>{prefijo}-{t.codigo} · {t.nombre}</option>
+                    ))}
+                  </select>
                 )}
               </div>
+              {canastilla && <p className="text-xs text-muted-foreground">Cierra la caja para cambiar de tienda.</p>}
             </div>
           </div>
           {!!estado?.tiendas.length && (
             <div className="mt-2 flex flex-wrap items-center gap-1">
-              <span className="mr-1 text-xs text-muted-foreground">
-                Avance ({estado.piezasPorCanal} pz × canal):
-              </span>
-              {estado.tiendas.map((t) => {
-                const completa = t.etiquetadas >= t.requeridas;
-                return (
+              <span className="mr-1 text-xs text-muted-foreground">Piezas etiquetadas:</span>
+              {estado.tiendas.map((t) => (
                   <span
                     key={t.tiendaId}
-                    title={`${t.nombre}: ${t.canales} canal(es)`}
+                    title={t.nombre}
                     className={cn(
                       'rounded-md px-1.5 py-0.5 text-xs font-semibold tabular-nums ring-1',
-                      completa
+                      t.tiendaId === tiendaVista?.tiendaId
                         ? 'bg-primary/10 text-primary ring-primary/30'
-                        : t.tiendaId === estado.siguienteTiendaId
-                          ? 'bg-amber-50 text-amber-800 ring-amber-300'
-                          : 'text-muted-foreground ring-border',
+                        : 'text-muted-foreground ring-border',
                     )}
                   >
-                    {t.codigo}: {t.etiquetadas}/{t.requeridas}
-                    {t.sobrantes > 0 && ` +${t.sobrantes}`}
+                    {t.codigo}: {t.etiquetadas + t.sobrantes}
                   </span>
-                );
-              })}
+              ))}
             </div>
           )}
         </div>
@@ -875,13 +860,7 @@ export function EmbalajeDesposte({
             'rounded-lg px-3 py-2',
             llena ? 'bg-amber-50 ring-1 ring-amber-300' : 'bg-muted/50',
           )}
-          title={
-            estado
-              ? `Esta caja lleva hasta ${estado.capacidadCanastilla} (caja de ${estado.undsPorCaja}${
-                  estado.capacidadCanastilla < estado.undsPorCaja ? '; limitada por lo que pide la tienda' : ''
-                }).`
-              : undefined
-          }
+          title={estado ? `Esta caja lleva hasta ${estado.undsPorCaja} piezas.` : undefined}
         >
           <div className="flex items-baseline justify-between gap-2">
             <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
@@ -899,7 +878,6 @@ export function EmbalajeDesposte({
           </div>
           <div className="mt-1 text-xs text-muted-foreground">
             Neto <b className="tabular-nums text-foreground">{kg(canastilla?.netoKg ?? 0)}</b> kg
-            {estado && estado.capacidadCanastilla < estado.undsPorCaja && ` · caja de ${estado.undsPorCaja}`}
           </div>
         </div>
 
@@ -1060,56 +1038,6 @@ export function EmbalajeDesposte({
         </div>
       </div>
 
-      {pidiendoSobrante && estado && (
-        <Dialog
-          open
-          onClose={() => setPidiendoSobrante(false)}
-          title="Producto completo"
-          className="max-w-lg"
-        >
-          <div className="space-y-3">
-            <p className="text-base">
-              Todas las tiendas ya tienen completo <b>{producto.nombre}</b>. Si vas a etiquetar esta
-              pieza, elige a qué tienda va; quedará marcada como <b>SOBRANTE</b>.
-            </p>
-            <div className="flex flex-col gap-2">
-              {estado.tiendas.map((t) => {
-                const otraCanastilla = !!canastilla && canastilla.tiendaId !== t.tiendaId;
-                return (
-                  <button
-                    key={t.tiendaId}
-                    disabled={otraCanastilla}
-                    title={
-                      otraCanastilla
-                        ? `Cierra primero la caja abierta (tienda ${canastilla!.tiendaCodigo}).`
-                        : undefined
-                    }
-                    onClick={() => {
-                      setPidiendoSobrante(false);
-                      void etiquetarEn(t.tiendaId, t.codigo, true, !alVacio);
-                    }}
-                    className="flex min-h-14 items-center justify-between gap-3 rounded-md border-2 border-border bg-card px-4 py-2 text-left text-base font-semibold uppercase hover:bg-muted disabled:opacity-40 sm:text-lg"
-                  >
-                    <span>
-                      <span className="tabular-nums">{prefijo}-{t.codigo}</span> · {t.nombre}
-                    </span>
-                    <span className="text-sm font-medium tabular-nums text-muted-foreground">
-                      {t.etiquetadas}/{t.requeridas}
-                      {t.sobrantes > 0 && ` +${t.sobrantes} sobr.`}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-            <div className="flex justify-end">
-              <Button variant="outline" onClick={() => setPidiendoSobrante(false)}>
-                Cancelar
-              </Button>
-            </div>
-          </div>
-        </Dialog>
-      )}
-
       {confirmarBorrado && (
         <Dialog
           open
@@ -1123,7 +1051,7 @@ export function EmbalajeDesposte({
               <b>caja</b> que ya estaba cerrada.
             </p>
             <p className="rounded-md border-2 border-amber-400 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-900">
-              Si la borras, la pieza vuelve a quedar pendiente para la tienda {confirmarBorrado.tiendaCodigo} y la
+              Si la borras, se descontará de la tienda {confirmarBorrado.tiendaCodigo} y la
               caja se reabre: habrá que cerrarla de nuevo y
               reimprimir su etiqueta.
             </p>
