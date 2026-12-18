@@ -24,6 +24,8 @@ export interface EtiquetaDesposteDatos {
   taraKg?: number;
   /** Diseño con que se imprimió (1 = anterior). Sin valor = el vigente. */
   diseno?: number;
+  /** Tirilla genérica: todas las copias llevan la misma referencia y cantidad de piezas. */
+  tirilla?: { piezas: number };
 }
 
 const dots = (mm: number) => Math.round((mm * 203) / 25.4);
@@ -98,7 +100,7 @@ export type ElementoEtiqueta =
   /** vistaY: dónde se ve el QR en pantalla cuando se ajustó a mano contra la impresión real. */
   | { t: 'qr'; x: number; y: number; aumento: number; valor: string; vistaY?: number }
   /** subconjuntoC: Code 128 C (solo dígitos, en pares), la mitad de ancho que el B. */
-  | { t: 'barras'; x: number; y: number; alto: number; modulo: number; valor: string; subconjuntoC?: boolean };
+  | { t: 'barras'; x: number; y: number; alto: number; modulo: number; valor: string; subconjuntoC?: boolean; automatico?: boolean };
 
 export const TAMANO_ETIQUETA = dots(60);
 
@@ -146,14 +148,18 @@ export function elementosEtiquetaDesposte(datos: EtiquetaDesposteDatos): Element
   };
 
   const tiendaNombre = (datos.tiendaNombre ?? '').trim().toUpperCase();
-  const numeroPieza = canastilla ? `CANAST. ${canastilla.numero} | UND ${datos.pieza}` : `PIEZA ${formatPieza(datos.pieza)}`;
+  const numeroPieza = datos.tirilla
+    ? `GENERICA | PIEZAS ${datos.tirilla.piezas}`
+    : canastilla ? `CANAST. ${canastilla.numero} | UND ${datos.pieza}` : `PIEZA ${formatPieza(datos.pieza)}`;
   const pesos = canastilla
     ? ` | TARA ${kg(canastilla.taraKg, 2)} kg | BRUTO ${kg(canastilla.brutoKg, 2)} kg`
     : datos.taraKg !== undefined
       ? ` | TARA ${kg(datos.taraKg, 2)} kg | BRUTO ${kg(datos.netoKg + datos.taraKg, 2)} kg`
       : '';
   const codigoNumerico = /^\d+$/.test(codigo) && codigo.length % 2 === 0;
-  const barrasAncho = codigoNumerico ? (11 * (codigo.length / 2 + 2) + 13) * 2 : (11 * (codigo.length + 2) + 13);
+  const barrasAncho = datos.tirilla
+    ? 11 * (Math.floor(codigo.length / 2) + (codigo.length % 2 ? 4 : 2)) + 13
+    : codigoNumerico ? (11 * (codigo.length / 2 + 2) + 13) * 2 : (11 * (codigo.length + 2) + 13);
 
   return [
     // Departamento / tienda
@@ -202,9 +208,10 @@ export function elementosEtiquetaDesposte(datos: EtiquetaDesposteDatos): Element
       x: 130 + Math.max(0, Math.round((212 - barrasAncho) / 2)),
       y: 416,
       alto: 32,
-      modulo: codigoNumerico ? 2 : 1,
+      modulo: datos.tirilla ? 1 : codigoNumerico ? 2 : 1,
       valor: codigo,
-      subconjuntoC: codigoNumerico,
+      subconjuntoC: !datos.tirilla && codigoNumerico,
+      automatico: !!datos.tirilla,
     },
     ajustado(130, 452, 18, 212, codigo),
     caja(342, 412, 3, 58, 3),
@@ -365,7 +372,7 @@ export function generarEtiquetaDesposteZpl(datos: EtiquetaDesposteDatos, logo: s
       case 'qr':
         return `^FO${e.x},${e.y}^BQN,4,${e.aumento}^FDLA,${e.valor}^FS`;
       case 'barras':
-        return `^FO${e.x},${e.y}^BY${e.modulo},2,${e.alto}^BCN,${e.alto},N,N,N^FD${e.subconjuntoC ? '>;' : ''}${e.valor}^FS`;
+        return `^FO${e.x},${e.y}^BY${e.modulo},2,${e.alto}^BCN,${e.alto},N,N,N${e.automatico ? ',A' : ''}^FD${e.subconjuntoC ? '>;' : ''}${e.valor}^FS`;
     }
   });
   // Solo contenido más el ancho de la etiqueta (^PW): si la impresora quedó con otro

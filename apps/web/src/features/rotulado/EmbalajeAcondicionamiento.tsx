@@ -206,6 +206,10 @@ export function EmbalajeAcondicionamiento({
   const { exigir } = usePermiso('/rotulado-acondicionamiento');
   const impresora = useImpresoraEtiquetas();
   const [imprimiendo, setImprimiendo] = useState(false);
+  const [tirillaAbierta, setTirillaAbierta] = useState(false);
+  const [piezasTirilla, setPiezasTirilla] = useState('');
+  const [tecladoTirilla, setTecladoTirilla] = useState(false);
+  const [errorTirilla, setErrorTirilla] = useState<string | null>(null);
 
   // RETOMA: la etiqueta sale como si fuera para Agropecuaria (su tienda principal y su vista del
   // producto: PLU/nombre y conservación). La OC y el informe siguen siendo del cliente.
@@ -307,6 +311,79 @@ export function EmbalajeAcondicionamiento({
   async function imprimirEtiqueta(e: EtiquetaAcond, copias = 1) {
     const logo = await obtenerLogoEtiquetaZpl();
     return printRaw(impresora, zplEtiquetaAcond(e, orden.ocNumber, logo, copias));
+  }
+
+  function abrirTirilla() {
+    if (!ref.trim()) {
+      setAlerta({ id: Date.now(), texto: 'Ingresa la referencia para imprimir la tirilla.' });
+      return;
+    }
+    if (!Number.isFinite(netoKg) || netoKg <= 0) {
+      setAlerta({ id: Date.now(), texto: 'Ingresa un peso neto mayor que cero para la tirilla.' });
+      return;
+    }
+    if (!impresora) {
+      setAlerta({ id: Date.now(), texto: SIN_IMPRESORA });
+      return;
+    }
+    if (retoma && (!tiendaRetoma || productosRetoma.isLoading || productosRetoma.isError)) {
+      setAlerta({ id: Date.now(), texto: 'No se pudieron cargar los datos de retoma para la tirilla.' });
+      return;
+    }
+    setPiezasTirilla('');
+    setTecladoTirilla(false);
+    setErrorTirilla(null);
+    setTirillaAbierta(true);
+  }
+
+  async function imprimirTirilla() {
+    if (imprimiendo) return;
+    const cantidad = Number(piezasTirilla);
+    if (!/^\d+$/.test(piezasTirilla) || !Number.isSafeInteger(cantidad) || cantidad < 1 || cantidad > 9999) {
+      setErrorTirilla('Ingresa una cantidad entera entre 1 y 9999.');
+      return;
+    }
+    if (!ref.trim() || !Number.isFinite(netoKg) || netoKg <= 0 || !impresora) {
+      setErrorTirilla('Verifica la referencia, el peso neto y la impresora.');
+      return;
+    }
+    setImprimiendo(true);
+    setErrorTirilla(null);
+    try {
+      const logo = await obtenerLogoEtiquetaZpl();
+      const destino = retoma && tiendaRetoma ? tiendaRetoma : tienda;
+      const zpl = generarEtiquetaDesposteZpl({
+        tienda: destino.codigo,
+        tiendaNombre: destino.nombre,
+        lote: formatOC(orden.ocNumber),
+        productoCodigo: codigoCliente(productoVista),
+        productoNombre: nombreCliente(productoVista),
+        empaque: alVacio ? 'AL VACIO' : 'A GRANEL',
+        pieza: cantidad,
+        netoKg,
+        taraKg,
+        sacrificio: sacrificio ?? '',
+        produccion: empaque,
+        vencimiento: dias > 0 ? vencimiento : '',
+        conservacion,
+        temperatura: temp,
+        ref: ref.trim(),
+        codigo: ref.trim(),
+        tirilla: { piezas: cantidad },
+      }, logo, cantidad);
+      const resultado = await printRaw(impresora, zpl);
+      if (!resultado.ok) {
+        setErrorTirilla(resultado.error || 'No se pudo enviar la tirilla a la impresora.');
+        return;
+      }
+      setTirillaAbierta(false);
+      setTecladoTirilla(false);
+      setAlerta({ id: Date.now(), texto: `Se enviaron ${cantidad} etiquetas genéricas a la impresora.` });
+    } catch (error) {
+      setErrorTirilla(error instanceof Error ? error.message : 'No se pudo enviar la tirilla a la impresora.');
+    } finally {
+      setImprimiendo(false);
+    }
   }
 
   async function reimprimir(e: EtiquetaAcond) {
@@ -587,6 +664,10 @@ export function EmbalajeAcondicionamiento({
                 Borrar #{filaSel.pieza}
               </Button>
             )}
+            <Button type="button" variant="outline" className="h-12 text-base" onClick={abrirTirilla} disabled={imprimiendo}>
+              <Printer className="size-5" />
+              Etiquetas en tirilla
+            </Button>
           </div>
           <div className="scrollbar-app min-h-0 flex-1 overflow-auto text-sm">
             <table className="w-full whitespace-nowrap tabular-nums">
@@ -836,6 +917,36 @@ export function EmbalajeAcondicionamiento({
           </button>
         </div>
       </div>
+
+      {tirillaAbierta && (
+        <Dialog open onClose={() => { setTirillaAbierta(false); setTecladoTirilla(false); }} sinCerrar={imprimiendo} title="Etiquetas en tirilla" className="max-w-md">
+          <div className="space-y-4">
+            <p className="text-sm text-muted-foreground">
+              Todas llevarán la referencia {ref} como código, {netoTexto} kg por etiqueta y la misma cantidad de piezas.
+              Son genéricas: no crean registros de inventario ni códigos únicos.
+            </p>
+            <FieldBox label="Cantidad de piezas y etiquetas">
+              <input
+                autoFocus
+                value={piezasTirilla}
+                onChange={(e) => setPiezasTirilla(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                onClick={() => setTecladoTirilla(true)}
+                inputMode="numeric"
+                disabled={imprimiendo}
+                className="h-12 w-full bg-transparent text-center text-2xl font-bold tabular-nums outline-none"
+              />
+              {tecladoTirilla && (
+                <NumericKeypad value={piezasTirilla} onChange={(v) => setPiezasTirilla(v.replace(/\D/g, '').slice(0, 4))} onClose={() => setTecladoTirilla(false)} />
+              )}
+            </FieldBox>
+            {errorTirilla && <p role="alert" className="text-sm font-medium text-red-600">{errorTirilla}</p>}
+            <Button type="button" className="h-12 w-full text-base" disabled={imprimiendo} onClick={() => void imprimirTirilla()}>
+              {imprimiendo ? <LoaderCircle className="size-5 animate-spin" /> : <Printer className="size-5" />}
+              Imprimir tirilla
+            </Button>
+          </div>
+        </Dialog>
+      )}
 
       {confirmarBorrado && (
         <Dialog open onClose={() => setConfirmarBorrado(null)} title="¿Borrar esta etiqueta?" className="max-w-lg">
