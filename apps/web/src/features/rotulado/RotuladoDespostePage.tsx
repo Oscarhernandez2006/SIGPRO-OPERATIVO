@@ -420,7 +420,7 @@ export function RotuladoDespostePage() {
             </span>
             <div className="min-w-0 flex-1">
               <div className="truncate text-lg font-semibold uppercase">{orden.cliente.concepto}</div>
-              <div className="text-sm text-muted-foreground">
+              <div className="truncate text-sm text-muted-foreground">
                 {formatOD(orden.dispatchOrder.odNumber)} · Proceso{' '}
                 {orden.processDate.slice(0, 10).split('-').reverse().join('/')}
                 {producto && tab === 'rotular' && (

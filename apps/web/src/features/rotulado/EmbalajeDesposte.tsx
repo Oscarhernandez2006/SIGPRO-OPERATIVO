@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { isAxiosError } from 'axios';
 import { Barcode, Gauge, LoaderCircle, Package, Printer, Trash2, TriangleAlert } from 'lucide-react';
 import { useBascula } from '@/components/bascula/Bascula';
@@ -65,7 +65,7 @@ const kg = (n: number) =>
  */
 const copiasCanastilla = () => 2;
 
-type MemoriaEmbalaje = { alVacio?: boolean; tara?: string; ref?: string };
+type MemoriaEmbalaje = { alVacio?: boolean; tara?: string; ref?: string; tiendaId?: string };
 const claveMemoria = (ordenId: string) => `rotulado-desposte:${ordenId}`;
 
 /** Lo último que digitó el operario en la OP (sesión de la app), para no repetirlo en cada producto. */
@@ -113,17 +113,20 @@ export function EmbalajeDesposte({
   const [conservacion, setConservacion] = useState<Conservacion>(
     producto.refrigeradoDias > 0 || producto.congeladoDias === 0 ? 'refrigerado' : 'congelado',
   );
-  // Empaque, tara y ref se conservan al cambiar de producto dentro de la misma OP.
+  // La selección se conserva al cambiar de producto dentro de la misma OP.
   const [memoria] = useState(() => leerMemoriaEmbalaje(orden.id));
   const [alVacio, setAlVacio] = useState(memoria.alVacio ?? /VAC[IÍ]O/i.test(producto.nombre));
   const [tara, setTara] = useState(memoria.tara ?? '0.00');
+  const [tiendaId, setTiendaId] = useState(memoria.tiendaId ?? '');
+  const listaTiendasRef = useRef<HTMLDivElement>(null);
+  const tiendaActivaRef = useRef<HTMLSpanElement>(null);
   const [tecladoTara, setTecladoTara] = useState(false);
   const [tecladoBruto, setTecladoBruto] = useState(false);
   // Número interno que digita el operario.
   const [ref, setRef] = useState(memoria.ref ?? '');
   useEffect(() => {
-    guardarMemoriaEmbalaje(orden.id, { alVacio, tara, ref });
-  }, [orden.id, alVacio, tara, ref]);
+    guardarMemoriaEmbalaje(orden.id, { alVacio, tara, ref, tiendaId });
+  }, [orden.id, alVacio, tara, ref, tiendaId]);
   const keyboard = useKeyboard();
   const { peso: bruto, setPeso: setBruto, leyendo, error, leerBascula } = useBascula('0.00', { esperarEstable: true });
   const [alerta, setAlerta] = useState<{ id: number; texto: string } | null>(null);
@@ -174,7 +177,6 @@ export function EmbalajeDesposte({
   const cerrarCanastilla = useCerrarCanastilla(orden.id, producto.id);
   const [seleccionada, setSeleccionada] = useState<string | null>(null);
   const { exigir } = usePermiso('/rotulado-desposte');
-  const [tiendaId, setTiendaId] = useState('');
   const [confirmarBorrado, setConfirmarBorrado] = useState<EtiquetaRotulado | null>(null);
 
   function borrar(etiquetaId: string, reabrir: boolean) {
@@ -238,6 +240,17 @@ export function EmbalajeDesposte({
   const canastilla = estado?.canastilla?.unds ? estado.canastilla : null;
   const tiendaVista =
     estado?.tiendas.find((t) => t.tiendaId === (canastilla?.tiendaId ?? tiendaId)) ?? null;
+  useEffect(() => {
+    if (canastilla?.tiendaId) setTiendaId(canastilla.tiendaId);
+  }, [canastilla?.tiendaId]);
+  useEffect(() => {
+    const lista = listaTiendasRef.current;
+    const activa = tiendaActivaRef.current;
+    if (!lista || !activa) return;
+    const listaRect = lista.getBoundingClientRect();
+    const activaRect = activa.getBoundingClientRect();
+    lista.scrollTo({ left: lista.scrollLeft + activaRect.left - listaRect.left - (listaRect.width - activaRect.width) / 2, behavior: 'smooth' });
+  }, [tiendaVista?.tiendaId, estado?.tiendas.length]);
   const bloqueo = bloqueoCanastilla(estado);
   const taraDistinta =
     canastilla?.taraPiezas != null && Math.abs(Number(taraKg.toFixed(2)) - canastilla.taraPiezas) > 0.001;
@@ -592,15 +605,15 @@ export function EmbalajeDesposte({
       <div className="flex min-h-0 flex-col gap-3">
         {/* Producto y tienda del cliente */}
         <div className="shrink-0 rounded-xl border border-border bg-card px-4 py-3 shadow-sm">
-          <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="grid grid-cols-[minmax(0,1fr)_minmax(10rem,40%)] items-start gap-3">
             <div className="min-w-0">
-              <div className="truncate text-xl font-bold uppercase" title={producto.nombre}>{nombreCliente(productoVista)}</div>
+              <div className="line-clamp-2 break-words text-xl font-bold uppercase" title={nombreCliente(productoVista)}>{nombreCliente(productoVista)}</div>
               <div className="text-sm text-muted-foreground">
                 {productoVista.plu ? 'PLU' : 'Código'} <span className="tabular-nums">{codigoCliente(productoVista)}</span>{retoma && <span className="ml-2 rounded bg-red-600 px-1.5 py-0.5 text-[10px] font-bold text-white">RETOMA · {retomaInfo.data?.tienda?.nombre ?? 'AGROPECUARIA'}</span>} · Lote{' '}
                 <span className="tabular-nums">{formatOP(orden.opNumber)}</span>
               </div>
             </div>
-            <div className="min-w-60">
+            <div className="min-w-0">
               <label htmlFor="tienda-desposte" className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Tienda</label>
               <div className="flex items-center gap-2">
                 {estadoQuery.isLoading ? (
@@ -611,7 +624,7 @@ export function EmbalajeDesposte({
                     value={tiendaVista?.tiendaId ?? ''}
                     onChange={(e) => setTiendaId(e.target.value)}
                     disabled={!!canastilla || imprimiendo || !!registroPendiente}
-                    className="h-11 max-w-full rounded-md border border-input bg-background px-3 text-base font-semibold"
+                    className="h-11 w-full min-w-0 rounded-md border border-input bg-background px-3 text-base font-semibold"
                   >
                     <option value="">Selecciona una tienda</option>
                     {estado?.tiendas.map((t) => (
@@ -624,14 +637,16 @@ export function EmbalajeDesposte({
             </div>
           </div>
           {!!estado?.tiendas.length && (
-            <div className="mt-2 flex flex-wrap items-center gap-1">
-              <span className="mr-1 text-xs text-muted-foreground">Piezas etiquetadas:</span>
-              {estado.tiendas.map((t) => (
+            <div className="mt-3 flex min-w-0 items-center gap-2">
+              <span className="shrink-0 text-xs text-muted-foreground">Piezas etiquetadas:</span>
+              <div ref={listaTiendasRef} aria-label="Piezas etiquetadas por tienda" className="scrollbar-app flex min-w-0 flex-1 items-center gap-1 overflow-x-auto py-1">
+                {estado.tiendas.map((t) => (
                   <span
                     key={t.tiendaId}
+                    ref={t.tiendaId === tiendaVista?.tiendaId ? tiendaActivaRef : undefined}
                     title={t.nombre}
                     className={cn(
-                      'rounded-md px-1.5 py-0.5 text-xs font-semibold tabular-nums ring-1',
+                      'shrink-0 whitespace-nowrap rounded-md px-1.5 py-0.5 text-xs font-semibold tabular-nums ring-1',
                       t.tiendaId === tiendaVista?.tiendaId
                         ? 'bg-primary/10 text-primary ring-primary/30'
                         : 'text-muted-foreground ring-border',
@@ -639,7 +654,8 @@ export function EmbalajeDesposte({
                   >
                     {t.codigo}: {t.etiquetadas + t.sobrantes}
                   </span>
-              ))}
+                ))}
+              </div>
             </div>
           )}
         </div>
