@@ -201,7 +201,7 @@ export function elementosEtiquetaDesposte(datos: EtiquetaDesposteDatos): Element
     ajustado(19, 392, 13, 445, 'Km3 vía Oriental · Malambo, Atlántico · Tel.6053766701'),
     caja(19, 405, 445, 3, 3),
     // QR, código de barras y origen
-    { t: 'qr', x: 41, y: 381, aumento: 3, valor: codigo, vistaY: 410 },
+    { t: 'qr', x: 41, y: 416, aumento: 2, valor: codigo, vistaY: 416 },
     caja(127, 412, 3, 58, 3),
     {
       t: 'barras',
