@@ -19,7 +19,7 @@ export interface EtiquetaDesposteDatos {
   /** Código de barras guardado; si falta se arma igual: lote + producto + pieza. */
   codigo?: string;
   /** Solo en la etiqueta de canastilla: `pieza` son las unidades que lleva. */
-  canastilla?: { numero: number; taraKg: number; brutoKg: number };
+  canastilla?: { numero?: number; taraKg: number; brutoKg: number };
   /** Pieza al vacío: el neto es el bruto completo y la tara del empaque se imprime aparte. */
   taraKg?: number;
   /** Diseño con que se imprimió (1 = anterior). Sin valor = el vigente. */
@@ -150,7 +150,7 @@ export function elementosEtiquetaDesposte(datos: EtiquetaDesposteDatos): Element
   const tiendaNombre = (datos.tiendaNombre ?? '').trim().toUpperCase();
   const numeroPieza = datos.tirilla
     ? `GENERICA | PIEZAS ${datos.tirilla.piezas}`
-    : canastilla ? `CANAST. ${canastilla.numero} | UND ${datos.pieza}` : `PIEZA ${formatPieza(datos.pieza)}`;
+    : canastilla ? `CANAST. ${canastilla.numero ?? 'GENERICA'} | UND ${datos.pieza}` : `PIEZA ${formatPieza(datos.pieza)}`;
   const pesos = canastilla
     ? ` | TARA ${kg(canastilla.taraKg, 2)} kg | BRUTO ${kg(canastilla.brutoKg, 2)} kg`
     : datos.taraKg !== undefined
@@ -201,7 +201,7 @@ export function elementosEtiquetaDesposte(datos: EtiquetaDesposteDatos): Element
     ajustado(19, 392, 13, 445, 'Km3 vía Oriental · Malambo, Atlántico · Tel.6053766701'),
     caja(19, 405, 445, 3, 3),
     // QR, código de barras y origen
-    { t: 'qr', x: 41, y: 381, aumento: 3, valor: codigo, vistaY: 410 },
+    { t: 'qr', x: 41, y: 416, aumento: 2, valor: codigo, vistaY: 416 },
     caja(127, 412, 3, 58, 3),
     {
       t: 'barras',
@@ -258,7 +258,7 @@ function elementosDisenoAnterior(datos: EtiquetaDesposteDatos): ElementoEtiqueta
   // Desglose legible junto al QR: OP, código de producto y pieza o canastilla.
   const loteTexto = datos.lote.trim().toUpperCase();
   const productoCodigo = datos.productoCodigo.replace(/\D/g, '');
-  const piezaCodigo = canastilla ? `C${canastilla.numero}` : formatPieza(datos.pieza);
+  const piezaCodigo = canastilla ? `C${canastilla.numero ?? 'GENERICA'}` : formatPieza(datos.pieza);
   const nombreProducto = datos.productoNombre.trim().toUpperCase();
   const nombre = nombreProducto.endsWith(datos.empaque.toUpperCase())
     ? nombreProducto
@@ -386,5 +386,26 @@ export function generarEtiquetaDesposteZpl(datos: EtiquetaDesposteDatos, logo: s
     // ^PQ: la impresora repite la misma etiqueta (p. ej. canastilla: una para la bolsa y otra para la canastilla).
     ...(copias > 1 ? [`^PQ${copias},0,1,Y`] : []),
     '^XZ',
+  ].join('\n');
+}
+
+export function generarTirillaConCanastillaZpl(
+  datos: EtiquetaDesposteDatos,
+  codigoCanastilla: string,
+  cantidad: number,
+  logo: string,
+) {
+  const netoPorPieza = Number(datos.netoKg.toFixed(2));
+  const netoTotal = Number((netoPorPieza * cantidad).toFixed(2));
+  const tara = datos.taraKg ?? 0;
+  return [
+    generarEtiquetaDesposteZpl({ ...datos, netoKg: netoPorPieza, tirilla: { piezas: cantidad } }, logo, cantidad),
+    generarEtiquetaDesposteZpl({
+      ...datos,
+      codigo: codigoCanastilla,
+      netoKg: netoTotal,
+      tirilla: undefined,
+      canastilla: { taraKg: tara, brutoKg: Number((netoTotal + tara).toFixed(2)) },
+    }, logo),
   ].join('\n');
 }

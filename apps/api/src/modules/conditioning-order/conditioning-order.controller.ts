@@ -78,6 +78,15 @@ export class ConditioningOrderController {
     return this.service.estado(user, id, query.productId, query.estacion);
   }
 
+  @Post(':id/rotulado/tirilla/codigo-canastilla')
+  codigoCanastillaTirilla(
+    @CurrentUser() user: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: CerrarCanastillaAcondDto,
+  ) {
+    return this.service.codigoCanastillaTirilla(user, id, dto.estacion);
+  }
+
   @Get(':id/resumen')
   resumen(@CurrentUser() user: AuthContext, @Param('id', ParseUUIDPipe) id: string) {
     return this.service.resumen(user, id);

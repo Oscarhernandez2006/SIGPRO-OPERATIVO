@@ -15,6 +15,7 @@ import { useDevice } from '../device/device-context';
 import { registrarReimpresion } from '../registrar/orden-produccion-api';
 import {
   formatOC,
+  reservarCodigoCanastillaTirilla,
   useBorrarEtiquetaAcond,
   useCerrarCanastillaAcond,
   useCrearEtiquetaAcond,
@@ -27,6 +28,7 @@ import {
 } from '../registrar/orden-acondicionamiento-api';
 import {
   generarEtiquetaDesposteZpl,
+  generarTirillaConCanastillaZpl,
   obtenerLogoEtiquetaZpl,
   type EtiquetaDesposteDatos,
 } from './etiqueta-desposte-zpl';
@@ -158,6 +160,8 @@ export function EmbalajeAcondicionamiento({
   const [tara, setTara] = useState(memoria.tara ?? '0.00');
   const [tecladoTara, setTecladoTara] = useState(false);
   const [tecladoBruto, setTecladoBruto] = useState(false);
+  const [tecladoNeto, setTecladoNeto] = useState(false);
+  const [netoManual, setNetoManual] = useState<string | null>(null);
   const [ref, setRef] = useState(memoria.ref ?? '');
   useEffect(() => {
     guardarMemoriaEmbalaje(orden.id, { alVacio, tara, ref });
@@ -210,6 +214,7 @@ export function EmbalajeAcondicionamiento({
   const [piezasTirilla, setPiezasTirilla] = useState('');
   const [tecladoTirilla, setTecladoTirilla] = useState(false);
   const [errorTirilla, setErrorTirilla] = useState<string | null>(null);
+  const [codigoCanastillaTirilla, setCodigoCanastillaTirilla] = useState<string | null>(null);
 
   // RETOMA: la etiqueta sale como si fuera para Agropecuaria (su tienda principal y su vista del
   // producto: PLU/nombre y conservación). La OC y el informe siguen siendo del cliente.
@@ -231,6 +236,12 @@ export function EmbalajeAcondicionamiento({
   // Al vacío el neto es el bruto completo (la tara de la canastilla sale aparte en la etiqueta).
   const netoKg = alVacio ? brutoKg : Math.max(brutoKg - taraKg, 0);
   const netoTexto = netoKg.toFixed(2);
+  function editarNeto(valor: string) {
+    const texto = soloDecimal(valor).slice(0, 10).replace(/(\.\d{2})\d+$/, '$1');
+    setNetoManual(texto);
+    const neto = texto === '.' ? 0 : Number(texto);
+    setBruto(String(Number((neto + (alVacio ? 0 : taraKg)).toFixed(5))));
+  }
   const ultima = etiquetas[0] ?? null;
   const prefijo = orden.cliente.nit ?? '';
 
@@ -255,7 +266,10 @@ export function EmbalajeAcondicionamiento({
     canastilla?.taraPaquetes != null && Math.abs(Number(taraKg.toFixed(2)) - canastilla.taraPaquetes) > 0.001;
   // Todos los paquetes de una canastilla llevan la tara de la canastilla.
   useEffect(() => {
-    if (canastilla?.taraPaquetes != null) setTara(canastilla.taraPaquetes.toFixed(2));
+    if (canastilla?.taraPaquetes != null) {
+      setTara(canastilla.taraPaquetes.toFixed(2));
+      setNetoManual(null);
+    }
   }, [canastilla?.id, canastilla?.taraPaquetes]);
   const [confirmarBorrado, setConfirmarBorrado] = useState<EtiquetaAcond | null>(null);
 
@@ -318,8 +332,8 @@ export function EmbalajeAcondicionamiento({
       setAlerta({ id: Date.now(), texto: 'Ingresa la referencia para imprimir la tirilla.' });
       return;
     }
-    if (!Number.isFinite(netoKg) || netoKg <= 0) {
-      setAlerta({ id: Date.now(), texto: 'Ingresa un peso neto mayor que cero para la tirilla.' });
+    if (!Number.isFinite(netoKg) || Number(netoKg.toFixed(2)) <= 0) {
+      setAlerta({ id: Date.now(), texto: 'Ingresa un peso neto de al menos 0.01 kg para la tirilla.' });
       return;
     }
     if (!impresora) {
@@ -333,6 +347,7 @@ export function EmbalajeAcondicionamiento({
     setPiezasTirilla('');
     setTecladoTirilla(false);
     setErrorTirilla(null);
+    setCodigoCanastillaTirilla(null);
     setTirillaAbierta(true);
   }
 
@@ -343,7 +358,8 @@ export function EmbalajeAcondicionamiento({
       setErrorTirilla('Ingresa una cantidad entera entre 1 y 9999.');
       return;
     }
-    if (!ref.trim() || !Number.isFinite(netoKg) || netoKg <= 0 || !impresora) {
+    const netoPorPieza = Number(netoKg.toFixed(2));
+    if (!ref.trim() || !Number.isFinite(netoPorPieza) || netoPorPieza <= 0 || !impresora) {
       setErrorTirilla('Verifica la referencia, el peso neto y la impresora.');
       return;
     }
@@ -352,7 +368,9 @@ export function EmbalajeAcondicionamiento({
     try {
       const logo = await obtenerLogoEtiquetaZpl();
       const destino = retoma && tiendaRetoma ? tiendaRetoma : tienda;
-      const zpl = generarEtiquetaDesposteZpl({
+      const codigoCanastilla = codigoCanastillaTirilla ?? await reservarCodigoCanastillaTirilla(orden.id, equipo.estacion);
+      setCodigoCanastillaTirilla(codigoCanastilla);
+      const datos: EtiquetaDesposteDatos = {
         tienda: destino.codigo,
         tiendaNombre: destino.nombre,
         lote: formatOC(orden.ocNumber),
@@ -360,7 +378,7 @@ export function EmbalajeAcondicionamiento({
         productoNombre: nombreCliente(productoVista),
         empaque: alVacio ? 'AL VACIO' : 'A GRANEL',
         pieza: cantidad,
-        netoKg,
+        netoKg: netoPorPieza,
         taraKg,
         sacrificio: sacrificio ?? '',
         produccion: empaque,
@@ -369,8 +387,8 @@ export function EmbalajeAcondicionamiento({
         temperatura: temp,
         ref: ref.trim(),
         codigo: ref.trim(),
-        tirilla: { piezas: cantidad },
-      }, logo, cantidad);
+      };
+      const zpl = generarTirillaConCanastillaZpl(datos, codigoCanastilla, cantidad, logo);
       const resultado = await printRaw(impresora, zpl);
       if (!resultado.ok) {
         setErrorTirilla(resultado.error || 'No se pudo enviar la tirilla a la impresora.');
@@ -378,9 +396,9 @@ export function EmbalajeAcondicionamiento({
       }
       setTirillaAbierta(false);
       setTecladoTirilla(false);
-      setAlerta({ id: Date.now(), texto: `Se enviaron ${cantidad} etiquetas genéricas a la impresora.` });
+      setAlerta({ id: Date.now(), texto: `Se enviaron ${cantidad} etiquetas genéricas y la etiqueta de canastilla ${codigoCanastilla}.` });
     } catch (error) {
-      setErrorTirilla(error instanceof Error ? error.message : 'No se pudo enviar la tirilla a la impresora.');
+      setErrorTirilla(mensajeApi(error, 'No se pudo generar o enviar la tirilla a la impresora.'));
     } finally {
       setImprimiendo(false);
     }
@@ -599,7 +617,7 @@ export function EmbalajeAcondicionamiento({
                 ].map((o) => (
                   <button
                     key={o.t}
-                    onClick={() => setAlVacio(o.v)}
+                    onClick={() => { setAlVacio(o.v); setNetoManual(null); }}
                     aria-pressed={alVacio === o.v}
                     className={cn(
                       'h-9 rounded-md px-3 text-sm font-semibold uppercase transition-colors',
@@ -664,10 +682,6 @@ export function EmbalajeAcondicionamiento({
                 Borrar #{filaSel.pieza}
               </Button>
             )}
-            <Button type="button" variant="outline" className="h-12 text-base" onClick={abrirTirilla} disabled={imprimiendo}>
-              <Printer className="size-5" />
-              Etiquetas en tirilla
-            </Button>
           </div>
           <div className="scrollbar-app min-h-0 flex-1 overflow-auto text-sm">
             <table className="w-full whitespace-nowrap tabular-nums">
@@ -771,7 +785,7 @@ export function EmbalajeAcondicionamiento({
           <FieldBox label="Tara (kg)">
             <input
               value={tara}
-              onChange={(e) => setTara(soloDecimal(e.target.value))}
+              onChange={(e) => { setTara(soloDecimal(e.target.value)); setNetoManual(null); }}
               onClick={() => setTecladoTara(true)}
               inputMode="none"
               className={cn(
@@ -779,42 +793,47 @@ export function EmbalajeAcondicionamiento({
                 taraDistinta && 'text-red-600',
               )}
             />
-            {tecladoTara && <NumericKeypad value={tara} onChange={setTara} onClose={() => setTecladoTara(false)} />}
+            {tecladoTara && <NumericKeypad value={tara} onChange={(v) => { setTara(v); setNetoManual(null); }} onClose={() => setTecladoTara(false)} />}
           </FieldBox>
           <FieldBox label="Bruto (kg)">
             <input
               value={bruto}
-              onChange={(e) => setBruto(soloDecimal(e.target.value))}
+              onChange={(e) => { setBruto(soloDecimal(e.target.value)); setNetoManual(null); }}
               onClick={() => setTecladoBruto(true)}
               inputMode="none"
               title="Digita el peso o léelo de la báscula"
               className="h-10 w-full bg-transparent text-center text-xl font-bold tabular-nums lg:text-2xl outline-none"
             />
-            {tecladoBruto && <NumericKeypad value={bruto} onChange={setBruto} onClose={() => setTecladoBruto(false)} />}
+            {tecladoBruto && <NumericKeypad value={bruto} onChange={(v) => { setBruto(v); setNetoManual(null); }} onClose={() => setTecladoBruto(false)} />}
           </FieldBox>
         </div>
         {taraDistinta && (
           <p className="-mt-1 text-xs font-medium text-red-600">La tara no coincide con la de la caja abierta.</p>
         )}
 
-        {/* Neto: calculado, no se puede digitar */}
         <div>
-          <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Neto</span>
+          <label htmlFor="neto-acondicionamiento" className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Neto</label>
           <div
-            title={
-              alVacio
-                ? 'Al vacío: el neto es el bruto completo (la tara de la bolsa sale aparte en la etiqueta)'
-                : 'Se calcula como bruto − tara'
-            }
+            title="Puedes digitar el neto; el bruto se ajusta según la tara y el empaque."
             className="mt-1 flex items-baseline justify-end gap-2 rounded-xl border-2 border-primary/40 bg-muted/30 px-4 py-3"
           >
-            <span className="text-3xl font-bold tabular-nums lg:text-4xl xl:text-5xl">{netoTexto}</span>
+            <input
+              id="neto-acondicionamiento"
+              value={netoManual ?? netoTexto}
+              onChange={(e) => editarNeto(e.target.value)}
+              onClick={() => setTecladoNeto(true)}
+              onBlur={() => setNetoManual(null)}
+              inputMode="none"
+              maxLength={10}
+              className="min-w-0 w-full bg-transparent text-right text-3xl font-bold tabular-nums outline-none lg:text-4xl xl:text-5xl"
+            />
             <span className="text-xl font-semibold text-muted-foreground">kg</span>
+            {tecladoNeto && <NumericKeypad value={netoManual ?? netoTexto} onChange={editarNeto} onClose={() => { setTecladoNeto(false); setNetoManual(null); }} />}
           </div>
         </div>
         {error && <p className="-mt-1 text-xs font-medium text-red-600">{error}</p>}
 
-        <Button variant="outline" className="h-12 text-base" onClick={() => void leerBascula()} disabled={leyendo}>
+        <Button variant="outline" className="h-12 text-base" onClick={() => { setNetoManual(null); void leerBascula(); }} disabled={leyendo}>
           {leyendo ? <LoaderCircle className="size-5 animate-spin" /> : <Gauge className="size-5" />}
           {leyendo ? 'Esperando peso estable…' : 'Leer báscula'}
         </Button>
@@ -860,6 +879,10 @@ export function EmbalajeAcondicionamiento({
             Registrar caja
           </Button>
         )}
+        <Button type="button" variant="outline" className="h-12 text-base" onClick={abrirTirilla} disabled={imprimiendo}>
+          <Printer className="size-5" />
+          Etiquetas en tirilla
+        </Button>
         {/* A granel la caja se cierra sola; si quedó abierta (p. ej. falló la impresión), se cierra aquí. */}
         {!alVacio && !seleccionada && canastilla && (
           <Button
@@ -923,7 +946,8 @@ export function EmbalajeAcondicionamiento({
           <div className="space-y-4">
             <p className="text-sm text-muted-foreground">
               Todas llevarán la referencia {ref} como código, {netoTexto} kg por etiqueta y la misma cantidad de piezas.
-              Son genéricas: no crean registros de inventario ni códigos únicos.
+              Al final se imprime una canastilla genérica con el peso total y un código reservado.
+              No crea inventario: el código de la canastilla no se puede despachar en SIGPRO.
             </p>
             <FieldBox label="Cantidad de piezas y etiquetas">
               <input

@@ -277,6 +277,18 @@ export class ConditioningOrderService {
     return rows.map((r) => etiquetaDto(r, vistas));
   }
 
+  /** Reserva un código único para una etiqueta genérica, sin registrar inventario. */
+  async codigoCanastillaTirilla(ctx: AuthContext, id: string, estacion?: string) {
+    const oc = await this.orden(ctx, id);
+    if (oc.status !== DispatchOrderStatus.activo) {
+      throw new BadRequestException('La orden de acondicionamiento no está activa.');
+    }
+    const codigo = await this.prisma.$transaction((tx) =>
+      siguienteCodigoOrden(tx, ctx.plantId, 'OC', oc.id, oc.ocNumber, estacion, 'C'),
+    );
+    return { codigo };
+  }
+
   /** Etiqueta el producto nuevo: el servidor asigna la pieza y el código de barras. */
   async crearEtiqueta(ctx: AuthContext, id: string, dto: CrearEtiquetaAcondDto) {
     const oc = await this.orden(ctx, id);

@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import {
   ArrowLeft,
-  Check,
   ChevronRight,
   LayoutGrid,
   List,
@@ -24,7 +23,6 @@ import { formatOD } from '../registrar/orden-despacho-api';
 import {
   formatOP,
   useOrdenesProduccionActivas,
-  usePreparacion,
   useAvanceRotulado,
   type OrdenProduccion,
 } from '../registrar/orden-produccion-api';
@@ -41,20 +39,6 @@ function Cargando() {
       <LoaderCircle className="size-6 animate-spin" />
     </div>
   );
-}
-
-/** Solo se desposta si la orden tiene sus canales repartidas entre tiendas. */
-function ConPreparacion({ orden, children }: { orden: OrdenProduccion; children: React.ReactNode }) {
-  const prep = usePreparacion(orden.id);
-  if (prep.isLoading) return <Cargando />;
-  if (!prep.data?.tiendas.length) {
-    return (
-      <Mensaje
-        text={`La orden ${formatOP(orden.opNumber)} no tiene tiendas preparadas; no se puede despostar. Prepárala en Informes → Informe de Producción (clip).`}
-      />
-    );
-  }
-  return <>{children}</>;
 }
 
 /** Productos de la conservación del cliente. */
@@ -175,19 +159,17 @@ export function ProductosLista({
             {rows.map((p) => {
               const a = avance.get(p.id);
               const otras = a?.estaciones.filter((e) => e.estacionId !== miEstacion) ?? [];
-              const enProceso = !!a && !a.completo && (a.iniciado || a.estaciones.length > 0);
+              const enProceso = !!a && (a.iniciado || a.estaciones.length > 0);
               return (
                 <button
                   key={p.id}
                   onClick={() => onSelect(p)}
-                  title={`${p.codigo} · ${p.tipo}${a?.completo ? ' · completo en todas las tiendas' : ''}`}
+                  title={`${p.codigo} · ${p.tipo}`}
                   className={cn(
                     'relative flex min-h-12 flex-col items-start justify-center rounded-lg border px-3 py-2 text-left text-sm font-semibold uppercase transition-all active:scale-[0.98]',
                     seleccionado?.id === p.id
                       ? 'border-primary bg-primary text-primary-foreground shadow-md'
-                      : a?.completo
-                        ? 'border-primary/30 bg-primary/10 text-primary'
-                        : otras.length
+                      : otras.length
                           ? 'border-orange-300 bg-orange-50'
                           : enProceso
                             ? 'border-amber-300 bg-amber-50'
@@ -196,16 +178,12 @@ export function ProductosLista({
                 >
                   <span className="flex w-full items-start justify-between gap-2">
                     <span>{nombreCliente(p)}</span>
-                    {a?.completo && <Check className="size-4 shrink-0" />}
                   </span>
                   <span className={cn('text-xs font-normal tabular-nums', seleccionado?.id === p.id ? 'text-primary-foreground/80' : 'text-muted-foreground')}>
                     {p.plu ? `${p.plu} · ${p.codigo}` : p.codigo}
                   </span>
-                  {(otras.length > 0 || (enProceso && a?.tiendaActual)) && (
+                  {otras.length > 0 && (
                     <span className="mt-1 flex w-full flex-wrap items-center gap-x-2 text-[11px] font-semibold normal-case leading-tight">
-                      {a?.tiendaActual && !a.completo && (
-                        <span className="text-amber-800">Va por: {a.tiendaActual.nombre}</span>
-                      )}
                       {otras.map((e) => (
                         <span key={e.estacionId} className="flex items-center gap-1 text-orange-700">
                           <Monitor className="size-3" />
@@ -442,7 +420,7 @@ export function RotuladoDespostePage() {
             </span>
             <div className="min-w-0 flex-1">
               <div className="truncate text-lg font-semibold uppercase">{orden.cliente.concepto}</div>
-              <div className="text-sm text-muted-foreground">
+              <div className="truncate text-sm text-muted-foreground">
                 {formatOD(orden.dispatchOrder.odNumber)} · Proceso{' '}
                 {orden.processDate.slice(0, 10).split('-').reverse().join('/')}
                 {producto && tab === 'rotular' && (
@@ -483,7 +461,6 @@ export function RotuladoDespostePage() {
       ) : !orden ? (
         <Mensaje text="Selecciona una orden." />
       ) : tab === 'rotular' ? (
-        <ConPreparacion orden={orden}>
           <div className="grid flex-1 gap-3 md:min-h-0 md:grid-cols-[11rem_minmax(0,1fr)] lg:grid-cols-[13rem_minmax(0,1fr)] xl:grid-cols-[17rem_minmax(0,1fr)]">
             <div className="h-[22rem] min-h-0 overflow-hidden rounded-xl border border-border bg-card shadow-sm md:h-auto">
               <ProductosLista
@@ -508,7 +485,6 @@ export function RotuladoDespostePage() {
               )}
             </div>
           </div>
-        </ConPreparacion>
       ) : (
         <div className="scrollbar-app min-h-0 flex-1 overflow-auto rounded-xl border border-border bg-card">
           <ReporteDesposte
