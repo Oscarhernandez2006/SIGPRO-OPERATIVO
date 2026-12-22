@@ -1,3 +1,4 @@
+import { fechasEmpaque } from '../../common/fecha-empaque';
 import { DISENO_ETIQUETA } from '../../common/etiqueta-diseno';
 import {
   BadRequestException,
@@ -501,9 +502,10 @@ export class ProductionOrderService {
   async guardarEtiqueta(ctx: AuthContext, productionOrderId: string, dto: GuardarEtiquetaDto) {
     const order = await this.prisma.productionOrder.findFirst({
       where: { id: productionOrderId, plantId: ctx.plantId, deletedAt: null },
-      select: { clienteId: true, opNumber: true },
+      select: { clienteId: true, opNumber: true, registrationDate: true },
     });
     if (!order) throw new BadRequestException('La orden de producción no existe.');
+    const fechas = fechasEmpaque(order.registrationDate, dto);
 
     if (!dto.codigo) throw new BadRequestException('Falta el código de barras reservado de la etiqueta.');
     const codigo = normalizarCodigoBarras(dto.codigo);
@@ -602,8 +604,8 @@ export class ProductionOrderService {
             conservacion: dto.conservacion,
             temperatura: dto.temperatura,
             fechaSacrificio: new Date(dto.fechaSacrificio),
-            fechaEmpaque: new Date(dto.fechaEmpaque),
-            fechaVencimiento: dto.fechaVencimiento ? new Date(dto.fechaVencimiento) : null,
+            fechaEmpaque: fechas.fechaEmpaque,
+            fechaVencimiento: fechas.fechaVencimiento,
             ref: dto.ref || null,
             procesadoPara: dto.procesadoPara || null,
             impresa: dto.impresa,

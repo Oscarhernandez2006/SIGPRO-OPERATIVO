@@ -1,3 +1,4 @@
+import { fechasEmpaque } from '../../common/fecha-empaque';
 import { DISENO_ETIQUETA } from '../../common/etiqueta-diseno';
 import {
   BadRequestException,
@@ -122,6 +123,7 @@ export class ConditioningOrderService {
         clienteId: true,
         proceso: true,
         status: true,
+        registrationDate: true,
         fechaSacrificio: true,
         transferOrderId: true,
         transferOrder: { select: { otNumber: true } },
@@ -363,8 +365,7 @@ export class ConditioningOrderService {
             conservacion: dto.conservacion,
             temperatura: dto.temperatura,
             fechaSacrificio: new Date(resumen.sacrificio!),
-            fechaEmpaque: new Date(dto.fechaEmpaque),
-            fechaVencimiento: dto.fechaVencimiento ? new Date(dto.fechaVencimiento) : null,
+            ...fechasEmpaque(oc.registrationDate, dto),
             ref: dto.ref || null,
             procesadoPara: dto.procesadoPara || null,
             impresa: dto.impresa,

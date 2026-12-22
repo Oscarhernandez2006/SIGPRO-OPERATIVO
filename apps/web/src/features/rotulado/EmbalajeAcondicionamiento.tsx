@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { printRaw } from '@/lib/device';
 import { usePermiso } from '@/lib/permisos';
-import { cn, plantToday as today, soloDecimal } from '@/lib/utils';
+import { cn, soloDecimal } from '@/lib/utils';
 import { useBodegas, type Tienda } from '../clientes/api';
 import { codigoCliente, nombreCliente, useProductosCliente, type ProductoAsignado } from '../conservacion/api';
 import { useDevice } from '../device/device-context';
@@ -151,7 +151,8 @@ export function EmbalajeAcondicionamiento({
   tienda: Tienda;
   producto: ProductoAsignado;
 }) {
-  const empaque = today();
+  // Fecha de empaque = fecha de registro de la orden (no la del día en que se etiqueta).
+  const empaque = orden.registrationDate.slice(0, 10);
   const [conservacion, setConservacion] = useState<Conservacion>(
     producto.refrigeradoDias > 0 || producto.congeladoDias === 0 ? 'refrigerado' : 'congelado',
   );
