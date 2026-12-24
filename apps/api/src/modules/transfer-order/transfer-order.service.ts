@@ -666,15 +666,7 @@ export class TransferOrderService {
     if (item.transferOrder.status !== DispatchOrderStatus.activo) {
       throw new BadRequestException('La orden de traslado no est\u00e1 activa.');
     }
-    // Una OT reabierta desde el administrativo (su OC ya etiquet\u00f3) solo admite agregar productos.
-    const etiquetasOC = await this.prisma.acondicionamientoEtiqueta.count({
-      where: { deletedAt: null, conditioningOrder: { transferOrderId: item.transferOrderId, deletedAt: null } },
-    });
-    if (etiquetasOC) {
-      throw new BadRequestException(
-        'La orden de acondicionamiento de este traslado ya tiene producto etiquetado: solo se pueden agregar productos, no quitarlos.',
-      );
-    }
+    // Aunque la OC ya haya etiquetado, el producto se puede quitar: vuelve al inventario para usarlo en otra OT.
     await this.prisma.$transaction(async (tx) => {
       await bloquearOrdenTraslado(tx, ctx, item.transferOrderId);
       // Traslado Porcionado: el arrume pesado (del operario) se reabre para volver a pesarlo. Inyectado no usa arrumes.
