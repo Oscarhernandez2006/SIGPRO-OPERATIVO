@@ -44,8 +44,7 @@ $hPrinter = [IntPtr]::Zero
 
 $opened = [RawPrinterHelper.PrinterHelper]::OpenPrinter($PrinterName, [ref]$hPrinter, [IntPtr]::Zero)
 if (-not $opened) {
-  Write-Error "No se pudo abrir la impresora '$PrinterName'. Verifica el nombre exacto en Windows."
-  exit 1
+  throw "No se pudo abrir la impresora '$PrinterName'. Verifica el nombre exacto en Windows."
 }
 
 try {
@@ -55,12 +54,15 @@ try {
 
   $started = [RawPrinterHelper.PrinterHelper]::StartDocPrinter($hPrinter, 1, $di)
   if (-not $started) {
-    Write-Error 'No se pudo iniciar el trabajo de impresion (StartDocPrinter).'
-    exit 1
+    throw 'No se pudo iniciar el trabajo de impresion (StartDocPrinter).'
   }
 
+  $pageStarted = $false
   try {
-    [RawPrinterHelper.PrinterHelper]::StartPagePrinter($hPrinter) | Out-Null
+    $pageStarted = [RawPrinterHelper.PrinterHelper]::StartPagePrinter($hPrinter)
+    if (-not $pageStarted) {
+      throw 'No se pudo iniciar la pagina de impresion (StartPagePrinter).'
+    }
 
     $ptr = [System.Runtime.InteropServices.Marshal]::AllocHGlobal($bytes.Length)
     try {
@@ -68,20 +70,30 @@ try {
       $written = 0
       $writeOk = [RawPrinterHelper.PrinterHelper]::WritePrinter($hPrinter, $ptr, $bytes.Length, [ref]$written)
       if (-not $writeOk) {
-        Write-Error 'Fallo al escribir los datos en la impresora (WritePrinter).'
-        exit 1
+        throw 'Fallo al escribir en la impresora. Revisa si salio una etiqueta antes de reintentar.'
       }
-      Write-Output "OK: $written bytes enviados a '$PrinterName'."
+      if ($written -ne $bytes.Length) {
+        throw "Envio incompleto ($written de $($bytes.Length) bytes). Revisa la etiqueta antes de reintentar."
+      }
     }
     finally {
       [System.Runtime.InteropServices.Marshal]::FreeHGlobal($ptr)
     }
   }
   finally {
-    [RawPrinterHelper.PrinterHelper]::EndPagePrinter($hPrinter) | Out-Null
+    if ($pageStarted -and -not [RawPrinterHelper.PrinterHelper]::EndPagePrinter($hPrinter)) {
+      throw 'No se pudo finalizar la pagina. Revisa la impresora antes de reintentar.'
+    }
   }
 }
 finally {
-  [RawPrinterHelper.PrinterHelper]::EndDocPrinter($hPrinter) | Out-Null
-  [RawPrinterHelper.PrinterHelper]::ClosePrinter($hPrinter) | Out-Null
+  try {
+    if ($started -and -not [RawPrinterHelper.PrinterHelper]::EndDocPrinter($hPrinter)) {
+      throw 'No se pudo confirmar el trabajo. Revisa la impresora antes de reintentar.'
+    }
+  }
+  finally {
+    [RawPrinterHelper.PrinterHelper]::ClosePrinter($hPrinter) | Out-Null
+  }
 }
+Write-Output "OK: $written bytes enviados a la cola de '$PrinterName'."

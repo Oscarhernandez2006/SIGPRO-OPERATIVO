@@ -62,6 +62,26 @@ pnpm build:desktop          # shared → web (base ./) → electron-builder (app
 usar `pnpm --filter @sigpro-operativo/desktop dist` (sin `--publish`) y repartir
 el `.exe` a mano; el auto-update simplemente no encontrará versiones nuevas.
 
+### Impresión de etiquetas
+
+Las etiquetas de desposte y acondicionamiento (también sus reimpresiones y tirillas)
+y los presintos de canal usan la cola RAW de Windows. SIGPRO prepara su proceso de
+impresión al iniciar y envía sus trabajos uno a uno. Si falla después de enviar un
+trabajo, avisa que el resultado es incierto: revisa la impresora antes de reintentar
+para evitar duplicados. Que Windows acepte el trabajo no confirma su calidad física.
+
+Windows administra el puerto y la cola; SIGPRO no puede expulsar de forma segura a
+otra aplicación que los utilice ni garantiza prioridad frente a conexiones directas.
+Usa una sola cola de Windows por impresora y cierra o coordina otras aplicaciones
+que envíen directamente. No se vacían colas ni se reinicia la impresora al iniciar.
+En Configuración → Parámetros estación se puede imprimir una prueba de calidad y
+revisar la cola. Si aparece una franja sin impresión siempre en la misma zona,
+compara la prueba con otros trabajos y revisa también consumibles, contacto y
+configuración; la imagen de una etiqueta no determina por sí sola la causa.
+
+El tiquete PDF de cabeza y patas utiliza el diálogo/visor de impresión, no la cola
+RAW anterior.
+
 ## Cómo migrar un módulo desde PLANTA
 
 Para cada proceso de estación (ej. Canal Caliente):

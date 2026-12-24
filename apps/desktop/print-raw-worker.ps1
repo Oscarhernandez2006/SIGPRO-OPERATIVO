@@ -53,24 +53,33 @@ function Enviar([string]$PrinterName, [byte[]]$Bytes) {
       throw 'No se pudo iniciar el trabajo de impresion (StartDocPrinter).'
     }
     try {
-      [RawPrinterHelper.PrinterHelper]::StartPagePrinter($hPrinter) | Out-Null
+      if (-not [RawPrinterHelper.PrinterHelper]::StartPagePrinter($hPrinter)) {
+        throw 'No se pudo iniciar la pagina de impresion (StartPagePrinter).'
+      }
       $ptr = [System.Runtime.InteropServices.Marshal]::AllocHGlobal($Bytes.Length)
       try {
         [System.Runtime.InteropServices.Marshal]::Copy($Bytes, 0, $ptr, $Bytes.Length)
         $written = 0
         if (-not [RawPrinterHelper.PrinterHelper]::WritePrinter($hPrinter, $ptr, $Bytes.Length, [ref]$written)) {
-          throw 'Fallo al escribir los datos en la impresora (WritePrinter).'
+          throw 'Fallo al escribir en la impresora. Revisa si salio una etiqueta antes de reintentar.'
         }
-        return $written
+        if ($written -ne $Bytes.Length) {
+          throw "Envio incompleto ($written de $($Bytes.Length) bytes). Revisa la etiqueta antes de reintentar."
+        }
       }
       finally {
         [System.Runtime.InteropServices.Marshal]::FreeHGlobal($ptr)
-        [RawPrinterHelper.PrinterHelper]::EndPagePrinter($hPrinter) | Out-Null
+        if (-not [RawPrinterHelper.PrinterHelper]::EndPagePrinter($hPrinter)) {
+          throw 'No se pudo finalizar la pagina. Revisa la impresora antes de reintentar.'
+        }
       }
     }
     finally {
-      [RawPrinterHelper.PrinterHelper]::EndDocPrinter($hPrinter) | Out-Null
+      if (-not [RawPrinterHelper.PrinterHelper]::EndDocPrinter($hPrinter)) {
+        throw 'No se pudo confirmar el trabajo. Revisa la impresora antes de reintentar.'
+      }
     }
+    return $written
   }
   finally {
     [RawPrinterHelper.PrinterHelper]::ClosePrinter($hPrinter) | Out-Null

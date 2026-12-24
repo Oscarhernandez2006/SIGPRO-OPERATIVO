@@ -213,6 +213,10 @@ export function ImpresoraCard({ estacion }: { estacion: string }) {
         Zebra (u otra ZPL) para presintos y etiquetas. Se imprime directo, sin diálogos. Sin impresora configurada, el
         presinto se descarga como archivo .zpl.
       </p>
+      <p className="text-sm text-muted-foreground">
+        Windows administra el puerto y la cola. Si otra aplicación usa la impresora directamente, ciérrala antes de imprimir;
+        SIGPRO no cancela sus trabajos ni puede quitarle el puerto. Un envío aceptado no garantiza que la etiqueta haya salido bien.
+      </p>
 
       <div className="space-y-1.5">
         <Label htmlFor="impresora">Impresora de Windows</Label>

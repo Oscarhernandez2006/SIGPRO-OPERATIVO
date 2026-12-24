@@ -30,6 +30,7 @@
     "npmRebuild": false,
     "files": [
       "main.js",
+      "print-worker.js",
       "preload.js",
       "build/icon.png",
       "open-touch-keyboard.ps1",
