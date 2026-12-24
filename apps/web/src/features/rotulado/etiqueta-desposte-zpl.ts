@@ -375,13 +375,23 @@ export function generarEtiquetaDesposteZpl(datos: EtiquetaDesposteDatos, logo: s
         return `^FO${e.x},${e.y}^BY${e.modulo},2,${e.alto}^BCN,${e.alto},N,N,N${e.automatico ? ',A' : ''}^FD${e.subconjuntoC ? '>;' : ''}${e.valor}^FS`;
     }
   });
-  // Solo contenido más el ancho de la etiqueta (^PW): si la impresora quedó con otro
-  // ancho (p. ej. tras una etiqueta de prueba o de otro programa) todo saldría corrido.
-  // Lo demás (^LL, ^LH, sensor…) se ajusta a mano en la propia impresora.
+  // Otro programa que imprime en la misma Zebra puede dejarle origen (^LH), corrimiento
+  // izquierdo (^LS), ancho/largo, orientación, espejo o una oscuridad relativa (^MD) que
+  // persisten entre formatos: la columna izquierda saldría cortada o a pedazos. Se
+  // restablecen en cada etiqueta. La oscuridad base (~SD), el tope (^LT) y el sensor
+  // siguen siendo los calibrados en la impresora.
   return [
     '^XA',
     '^CI28',
+    '^LH0,0',
+    '^LS0',
+    '^PON',
+    '^PMN',
+    '^LRN',
+    '^FWN',
+    '^MD0',
     `^PW${TAMANO_ETIQUETA}`,
+    `^LL${TAMANO_ETIQUETA}`,
     ...zpl,
     // ^PQ: la impresora repite la misma etiqueta (p. ej. canastilla: una para la bolsa y otra para la canastilla).
     ...(copias > 1 ? [`^PQ${copias},0,1,Y`] : []),
