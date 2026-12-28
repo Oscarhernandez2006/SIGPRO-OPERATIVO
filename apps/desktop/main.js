@@ -840,6 +840,57 @@ ipcMain.handle('printer:print-raw', async (_, { printerName, content } = {}) => 
 
 app.on('before-quit', () => cerrarWorkerImpresion('app_cerrada'));
 
+/*
+ * Impresión por el driver de Windows (ZDesigner): cada imagen es una etiqueta. A diferencia de RAW,
+ * el driver le manda a la impresora su propia configuración en cada trabajo (velocidad, oscuridad,
+ * tipo de medio, posición), igual que los programas que imprimen por Windows (p. ej. FrigoAPP).
+ * Los trabajos van en fila para que dos etiquetas no se mezclen.
+ */
+let colaImpresionDriver = Promise.resolve();
+
+ipcMain.handle('printer:print-images', (_, { printerName, imagenes, anchoMm = 60, altoMm = 60 } = {}) => {
+  if (!printerName || !Array.isArray(imagenes) || !imagenes.length) {
+    return { ok: false, error: 'faltan_datos' };
+  }
+  const tarea = colaImpresionDriver.then(() => imprimirImagenesDriver(printerName, imagenes, Number(anchoMm), Number(altoMm)));
+  colaImpresionDriver = tarea.catch(() => undefined);
+  return tarea;
+});
+
+async function imprimirImagenesDriver(printerName, imagenes, anchoMm, altoMm) {
+  const ventana = new BrowserWindow({ show: false, webPreferences: { contextIsolation: true, nodeIntegration: false } });
+  try {
+    const paginas = imagenes
+      .filter((src) => typeof src === 'string' && src.startsWith('data:image/png;base64,'))
+      .map((src) => `<div class="p"><img src="${src}"></div>`)
+      .join('');
+    if (!paginas) return { ok: false, error: 'faltan_datos' };
+    const html =
+      `<!doctype html><html><head><meta charset="utf-8"><style>` +
+      `@page{size:${anchoMm}mm ${altoMm}mm;margin:0}html,body{margin:0;padding:0}` +
+      `.p{width:${anchoMm}mm;height:${altoMm}mm;overflow:hidden;break-after:page}.p:last-child{break-after:auto}` +
+      `img{display:block;width:${anchoMm}mm;height:${altoMm}mm;image-rendering:pixelated}` +
+      `</style></head><body>${paginas}</body></html>`;
+    await ventana.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+    return await new Promise((resolve) => {
+      ventana.webContents.print(
+        {
+          silent: true,
+          deviceName: printerName,
+          printBackground: true,
+          margins: { marginType: 'none' },
+          pageSize: { width: Math.round(anchoMm * 1000), height: Math.round(altoMm * 1000) },
+        },
+        (ok, motivo) => resolve(ok ? { ok: true } : { ok: false, error: motivo || 'fallo_impresion' }),
+      );
+    });
+  } catch (err) {
+    return { ok: false, error: String(err?.message ?? err) };
+  } finally {
+    if (!ventana.isDestroyed()) ventana.destroy();
+  }
+}
+
 /** Método de siempre: un proceso por impresión (Windows: print-raw.ps1; Linux/macOS: CUPS). */
 function imprimirUnaVez(printerName, content) {
   const tempFile = path.join(

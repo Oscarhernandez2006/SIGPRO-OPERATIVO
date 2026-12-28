@@ -34,6 +34,9 @@ contextBridge.exposeInMainWorld('frigoDesktop', {
   listPrinters: () => ipcRenderer.invoke('printer:list'),
   printRaw: (printerName, content) =>
     ipcRenderer.invoke('printer:print-raw', { printerName, content }),
+  // Etiquetas como imágenes por el driver de Windows (aplica la configuración del driver).
+  printImages: (printerName, imagenes, anchoMm, altoMm) =>
+    ipcRenderer.invoke('printer:print-images', { printerName, imagenes, anchoMm, altoMm }),
   // Diagnóstico de la impresora: estado de Windows, cola, y cancelar trabajos pendientes.
   getPrinterStatus: (printerName) => ipcRenderer.invoke('printer:status', { printerName }),
   cancelPrinterJobs: (printerName) => ipcRenderer.invoke('printer:cancel-jobs', { printerName }),

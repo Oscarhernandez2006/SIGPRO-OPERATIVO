@@ -43,6 +43,29 @@ export function formatPieza(pieza: number) {
 
 const limpiar = (value: string) => value.replace(/[\^~\r\n]/g, ' ').trim();
 
+const MARCA_DATOS = 'SIGPRO-ETIQUETA:';
+
+function aBase64(texto: string) {
+  let binario = '';
+  for (const b of new TextEncoder().encode(texto)) binario += String.fromCharCode(b);
+  return btoa(binario);
+}
+
+/** Etiquetas (datos y copias) que van en un ZPL generado aquí, en orden; vacío si no trae datos. */
+export function etiquetasEnZpl(zpl: string): { datos: EtiquetaDesposteDatos; copias: number }[] {
+  const res: { datos: EtiquetaDesposteDatos; copias: number }[] = [];
+  for (const m of zpl.matchAll(new RegExp(`\\^FX${MARCA_DATOS}([A-Za-z0-9+/=]+)`, 'g'))) {
+    try {
+      const json = new TextDecoder().decode(Uint8Array.from(atob(m[1]), (c) => c.charCodeAt(0)));
+      const { d, c } = JSON.parse(json) as { d: EtiquetaDesposteDatos; c: number };
+      res.push({ datos: d, copias: Math.max(1, Number(c) || 1) });
+    } catch {
+      return [];
+    }
+  }
+  return res;
+}
+
 let logoZpl: Promise<string> | null = null;
 
 /** Tamaño del logo impreso en puntos (el ancho debe ser múltiplo de 8). */
@@ -384,6 +407,8 @@ export function generarEtiquetaDesposteZpl(datos: EtiquetaDesposteDatos, logo: s
   const ajuste = dots(getEtiquetaAjusteXmm());
   return [
     '^XA',
+    // Datos de la etiqueta (comentario que la impresora ignora) para imprimirla como imagen por el driver.
+    `^FX${MARCA_DATOS}${aBase64(JSON.stringify({ d: datos, c: copias }))}`,
     '^CI28',
     `^LH${Math.max(0, ajuste)},0`,
     `^LS${Math.max(0, -ajuste)}`,
