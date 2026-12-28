@@ -172,6 +172,7 @@ interface FrigoDesktopBridge {
   killProcess?: (pid: number) => Promise<{ ok: boolean; error?: string }>;
   listPrinters?: () => Promise<PrinterInfo[]>;
   printRaw?: (printerName: string, content: string) => Promise<PrintRawResult>;
+  printImages?: (printerName: string, imagenes: string[], anchoMm: number, altoMm: number) => Promise<PrintRawResult>;
   getPrinterStatus?: (printerName: string) => Promise<PrinterStatus | null>;
   cancelPrinterJobs?: (printerName: string) => Promise<{ ok: boolean; cancelados?: number; error?: string }>;
   getUpdateState?: () => Promise<UpdateState>;
@@ -316,6 +317,7 @@ const SCALE_PORT_KEY = 'frigo.scale.port';
 const SCALE_BAUD_KEY = 'frigo.scale.baud';
 const PRINTER_NAME_KEY = 'frigo.printer.name';
 const ETIQUETA_AJUSTE_X_KEY = 'frigo.etiqueta.ajusteXmm';
+const ETIQUETA_POR_DRIVER_KEY = 'frigo.etiqueta.porDriver';
 
 /** Parámetros fijos de la estación, guardados en un archivo del equipo por la app de escritorio. */
 export interface ConfigEstacion {
@@ -323,6 +325,7 @@ export interface ConfigEstacion {
   scalePort?: string;
   scaleBaud?: number;
   etiquetaAjusteXmm?: number;
+  etiquetaPorDriver?: string;
 }
 
 const CLAVES: [keyof ConfigEstacion, string][] = [
@@ -330,6 +333,7 @@ const CLAVES: [keyof ConfigEstacion, string][] = [
   ['scalePort', SCALE_PORT_KEY],
   ['scaleBaud', SCALE_BAUD_KEY],
   ['etiquetaAjusteXmm', ETIQUETA_AJUSTE_X_KEY],
+  ['etiquetaPorDriver', ETIQUETA_POR_DRIVER_KEY],
 ];
 
 function guardarEnEquipo(cambios: Partial<Record<keyof ConfigEstacion, string | number | null>>) {
@@ -429,6 +433,28 @@ export function setEtiquetaAjusteXmm(mm: number): void {
   }
 }
 
+/**
+ * Etiquetas de rotulado por el driver de Windows (como imagen) en vez de ZPL crudo: el driver
+ * aplica su velocidad, oscuridad, tipo de medio y posición, como hace FrigoAPP.
+ */
+export function getEtiquetaPorDriver(): boolean {
+  try {
+    return window.localStorage.getItem(ETIQUETA_POR_DRIVER_KEY) === 'si';
+  } catch {
+    return false;
+  }
+}
+
+export function setEtiquetaPorDriver(activo: boolean): void {
+  guardarEnEquipo({ etiquetaPorDriver: activo ? 'si' : null });
+  try {
+    if (activo) window.localStorage.setItem(ETIQUETA_POR_DRIVER_KEY, 'si');
+    else window.localStorage.removeItem(ETIQUETA_POR_DRIVER_KEY);
+  } catch {
+    /* almacenamiento no disponible */
+  }
+}
+
 /** Lista las impresoras instaladas en Windows (solo en la app de escritorio). */
 export async function listPrinters(): Promise<PrinterInfo[]> {
   if (window.frigoDesktop?.listPrinters) {
@@ -451,6 +477,15 @@ export async function printRaw(
   }
   return { ok: false, error: 'not_supported' };
 }
+
+/** Imprime imágenes (PNG en data URL, una por etiqueta) a través del driver de Windows. */
+export async function printImages(printerName: string, imagenes: string[], anchoMm: number, altoMm: number): Promise<PrintRawResult> {
+  if (window.frigoDesktop?.printImages) return window.frigoDesktop.printImages(printerName, imagenes, anchoMm, altoMm);
+  return { ok: false, error: 'actualiza_app_escritorio' };
+}
+
+/** Si la app de escritorio instalada ya sabe imprimir por el driver. */
+export const impresionPorDriverDisponible = () => !!window.frigoDesktop?.printImages;
 
 /** Estado de la impresora en Windows (null en navegador o app de escritorio antigua). */
 export async function getPrinterStatus(printerName: string): Promise<PrinterStatus | null> {

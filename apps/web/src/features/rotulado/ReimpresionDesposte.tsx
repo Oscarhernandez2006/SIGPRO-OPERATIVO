@@ -3,7 +3,7 @@ import { isAxiosError } from 'axios';
 import { Eraser, LoaderCircle, Printer, Search } from 'lucide-react';
 import { useKeyboard } from '@/components/keyboard/keyboard-context';
 import { api } from '@/lib/api';
-import { printRaw } from '@/lib/device';
+import { imprimirEtiquetas } from './imprimir-etiquetas';
 import { cn } from '@/lib/utils';
 import { formatOP, registrarReimpresion } from '../registrar/orden-produccion-api';
 import { useDevice } from '../device/device-context';
@@ -114,7 +114,7 @@ export function ReimpresionDesposte() {
     setImprimiendo(true);
     try {
       const logo = await obtenerLogoEtiquetaZpl();
-      const resultado = await printRaw(impresora, generarEtiquetaDesposteZpl(datosEtiqueta(etiqueta), logo));
+      const resultado = await imprimirEtiquetas(impresora, generarEtiquetaDesposteZpl(datosEtiqueta(etiqueta), logo));
       if (resultado.ok) registrarReimpresion(etiqueta.codigo ?? codigo.trim(), equipo.estacion);
       setMensaje(
         resultado.ok

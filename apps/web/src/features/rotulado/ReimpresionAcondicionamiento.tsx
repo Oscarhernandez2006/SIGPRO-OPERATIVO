@@ -3,7 +3,7 @@ import { isAxiosError } from 'axios';
 import { ArrowDown, Eraser, LoaderCircle, Printer, Search } from 'lucide-react';
 import { useKeyboard } from '@/components/keyboard/keyboard-context';
 import { useDevice } from '../device/device-context';
-import { printRaw } from '@/lib/device';
+import { imprimirEtiquetas } from './imprimir-etiquetas';
 import { cn } from '@/lib/utils';
 import { formatOP, registrarReimpresion } from '../registrar/orden-produccion-api';
 import { formatOT } from '../registrar/orden-traslado-api';
@@ -122,7 +122,7 @@ export function ReimpresionAcondicionamiento() {
     setImprimiendo(true);
     try {
       const logo = await obtenerLogoEtiquetaZpl();
-      const r = await printRaw(
+      const r = await imprimirEtiquetas(
         impresora,
         generarEtiquetaDesposteZpl(datosEtiquetaAcond(etiqueta, etiqueta.ocNumber), logo),
       );

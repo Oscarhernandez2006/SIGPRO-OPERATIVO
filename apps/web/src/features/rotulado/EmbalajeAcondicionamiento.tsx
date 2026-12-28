@@ -6,7 +6,7 @@ import { useKeyboard } from '@/components/keyboard/keyboard-context';
 import { NumericKeypad } from '@/components/keyboard/NumericKeypad';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
-import { printRaw } from '@/lib/device';
+import { imprimirEtiquetas } from './imprimir-etiquetas';
 import { usePermiso } from '@/lib/permisos';
 import { cn, soloDecimal } from '@/lib/utils';
 import { useBodegas, type Tienda } from '../clientes/api';
@@ -300,7 +300,7 @@ export function EmbalajeAcondicionamiento({
       // Dos etiquetas al cerrar (una a cada lado de la canastilla); una al reimprimir.
       const zpl = zplCanastillaAcond((c.retoma || retoma) && tiendaRetoma ? { ...c, tiendaCodigo: tiendaRetoma.codigo, tiendaNombre: tiendaRetoma.nombre } : c, c.retoma || retoma ? productoRetoma : producto, orden.ocNumber, logo, reimpresion ? 1 : 2);
       if (!zpl) return;
-      const r = await printRaw(impresora, zpl);
+      const r = await imprimirEtiquetas(impresora, zpl);
       if (r.ok && reimpresion) registrarReimpresion(c.codigo, equipo.estacion);
       setAlerta({
         id: Date.now(),
@@ -325,7 +325,7 @@ export function EmbalajeAcondicionamiento({
 
   async function imprimirEtiqueta(e: EtiquetaAcond, copias = 1) {
     const logo = await obtenerLogoEtiquetaZpl();
-    return printRaw(impresora, zplEtiquetaAcond(e, orden.ocNumber, logo, copias));
+    return imprimirEtiquetas(impresora, zplEtiquetaAcond(e, orden.ocNumber, logo, copias));
   }
 
   function abrirTirilla() {
@@ -390,7 +390,7 @@ export function EmbalajeAcondicionamiento({
         codigo: ref.trim(),
       };
       const zpl = generarTirillaConCanastillaZpl(datos, codigoCanastilla, cantidad, logo);
-      const resultado = await printRaw(impresora, zpl);
+      const resultado = await imprimirEtiquetas(impresora, zpl);
       if (!resultado.ok) {
         setErrorTirilla(resultado.error || 'No se pudo enviar la tirilla a la impresora.');
         return;

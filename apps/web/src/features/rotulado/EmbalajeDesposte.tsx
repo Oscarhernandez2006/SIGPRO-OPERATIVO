@@ -7,7 +7,7 @@ import { NumericKeypad } from '@/components/keyboard/NumericKeypad';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { api } from '@/lib/api';
-import { printRaw } from '@/lib/device';
+import { imprimirEtiquetas } from './imprimir-etiquetas';
 import { usePermiso } from '@/lib/permisos';
 import { cn, soloDecimal } from '@/lib/utils';
 import { useBodegas } from '../clientes/api';
@@ -298,7 +298,7 @@ export function EmbalajeDesposte({
     }
     try {
       const logo = await obtenerLogoEtiquetaZpl();
-      const resultado = await printRaw(impresora, generarEtiquetaDesposteZpl({
+      const resultado = await imprimirEtiquetas(impresora, generarEtiquetaDesposteZpl({
         tienda: tiendaDe(c.retoma, c.tiendaCodigo, c.tiendaNombre).codigo,
         tiendaNombre: tiendaDe(c.retoma, c.tiendaCodigo, c.tiendaNombre).nombre,
         lote: formatOP(orden.opNumber),
@@ -360,7 +360,7 @@ export function EmbalajeDesposte({
     setImprimiendo(true);
     try {
       const logo = await obtenerLogoEtiquetaZpl();
-      const resultado = await printRaw(impresora, generarEtiquetaDesposteZpl({
+      const resultado = await imprimirEtiquetas(impresora, generarEtiquetaDesposteZpl({
         tienda: tiendaDe(e.retoma, e.tiendaCodigo, e.tiendaNombre).codigo,
         tiendaNombre: tiendaDe(e.retoma, e.tiendaCodigo, e.tiendaNombre).nombre,
         lote: formatOP(orden.opNumber),
@@ -501,7 +501,7 @@ export function EmbalajeDesposte({
       // La etiqueta de pieza solo se imprime al vacío; a granel sale la etiqueta de caja al cerrar.
       if (imprimir && alVacio && !caja) {
         const logo = await obtenerLogoEtiquetaZpl();
-        const resultado = await printRaw(impresora, generarEtiquetaDesposteZpl({
+        const resultado = await imprimirEtiquetas(impresora, generarEtiquetaDesposteZpl({
           tienda: tiendaDe(retoma, tiendaCodigo).codigo,
           tiendaNombre: tiendaDe(retoma, tiendaCodigo, estado?.tiendas.find((t) => t.tiendaId === tiendaId)?.nombre).nombre,
           lote: formatOP(orden.opNumber),
