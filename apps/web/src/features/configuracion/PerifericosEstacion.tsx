@@ -2,12 +2,15 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Contrast,
   FileText,
   Gauge,
   ListX,
   LoaderCircle,
   Lock,
+  MoveHorizontal,
   Power,
   Printer,
   Radar,
@@ -28,6 +31,8 @@ import {
   cancelPrinterJobs,
   detectScale,
   esPuertoBloqueado,
+  ETIQUETA_AJUSTE_X_MAX_MM,
+  getEtiquetaAjusteXmm,
   getPrinterStatus,
   getSavedPrinterName,
   getSavedScaleBaud,
@@ -37,6 +42,7 @@ import {
   listScalePorts,
   printRaw,
   readScale,
+  setEtiquetaAjusteXmm,
   setSavedPrinterName,
   setSavedScaleBaud,
   setSavedScalePort,
@@ -47,7 +53,28 @@ import {
   type ScalePortInfo,
 } from '@/lib/device';
 import { cn } from '@/lib/utils';
+import { generarEtiquetaDesposteZpl, type EtiquetaDesposteDatos } from '@/features/rotulado/etiqueta-desposte-zpl';
 import { mensajeErrorPuerto, TerminalPuerto } from './TerminalPuerto';
+
+/** Etiqueta de muestra para calibrar la posición: el diseño vigente con texto hasta los bordes. */
+const ETIQUETA_MUESTRA: EtiquetaDesposteDatos = {
+  tienda: '000',
+  tiendaNombre: 'PRUEBA DE POSICION',
+  lote: 'OP0',
+  productoCodigo: '0',
+  productoNombre: 'ETIQUETA DE MUESTRA - BORDES COMPLETOS',
+  empaque: '',
+  pieza: 1,
+  netoKg: 0,
+  sacrificio: '2026-01-01',
+  produccion: '2026-01-01',
+  vencimiento: '2026-01-01',
+  conservacion: 'Refrigerado',
+  temperatura: '0°C a 4°C',
+  ref: 'MUESTRA',
+  codigo: 'OP000000',
+  taraKg: 0,
+};
 
 export type Resultado = { ok: boolean; texto: string } | null;
 
@@ -129,7 +156,13 @@ export function ImpresoraCard({ estacion }: { estacion: string }) {
   const [ocupado, setOcupado] = useState<string | null>(null);
   const [res, setRes] = useState<Resultado>(null);
   const [oscuridad, setOscuridad] = useState(15);
+  const [ajusteX, setAjusteX] = useState(getEtiquetaAjusteXmm());
   const [confirmarFabrica, setConfirmarFabrica] = useState(false);
+
+  function moverEtiqueta(mm: number) {
+    setEtiquetaAjusteXmm(mm);
+    setAjusteX(getEtiquetaAjusteXmm());
+  }
 
   const consultarEstado = useCallback(async (nombre = impresora) => {
     if (!desktop || !nombre) {
@@ -345,6 +378,35 @@ export function ImpresoraCard({ estacion }: { estacion: string }) {
         <p className="mt-1 text-xs text-muted-foreground">
           Barras claras o que no leen → sube la oscuridad (18–25). Etiquetas manchadas o cabezal caliente → bájala. El valor
           actual sale en la etiqueta de configuración.
+        </p>
+      </div>
+
+      {/* Posición de las etiquetas de rotulado */}
+      <div className="rounded-lg border border-border p-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <MoveHorizontal className="size-4 text-muted-foreground" />
+          <span className="text-sm font-medium">Posición de las etiquetas de rotulado</span>
+          <Button size="sm" variant="outline" onClick={() => moverEtiqueta(ajusteX - 0.5)} disabled={ajusteX <= -ETIQUETA_AJUSTE_X_MAX_MM} aria-label="Mover a la izquierda">
+            <ChevronLeft className="size-4" /> Izquierda
+          </Button>
+          <span className="min-w-24 text-center text-lg font-bold tabular-nums">
+            {ajusteX === 0 ? '0 mm' : `${Math.abs(ajusteX).toLocaleString('es-CO')} mm ${ajusteX > 0 ? '→' : '←'}`}
+          </span>
+          <Button size="sm" variant="outline" onClick={() => moverEtiqueta(ajusteX + 0.5)} disabled={ajusteX >= ETIQUETA_AJUSTE_X_MAX_MM} aria-label="Mover a la derecha">
+            Derecha <ChevronRight className="size-4" />
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => moverEtiqueta(0)} disabled={ajusteX === 0}>
+            Centro
+          </Button>
+          <Button size="sm" onClick={() => void comando('muestra', generarEtiquetaDesposteZpl(ETIQUETA_MUESTRA, ''), `Etiqueta de muestra enviada con ajuste de ${ajusteX.toLocaleString('es-CO')} mm.`)} disabled={sinImpresora || !!ocupado}>
+            {ocupado === 'muestra' ? <LoaderCircle className="size-4 animate-spin" /> : <Printer className="size-4" />}
+            Imprimir etiqueta de muestra
+          </Button>
+        </div>
+        <p className="mt-1 text-xs text-muted-foreground">
+          Mueve el contenido de las etiquetas de Etiquetado Desposte y Acondicionamiento (y sus reimpresiones) en esta estación.
+          Imprime la muestra y ajusta de a 0,5 mm hasta que el borde izquierdo y el derecho salgan completos. Queda guardado en
+          este equipo y no depende de lo que otro programa (FrigoAPP) le deje configurado a la impresora.
         </p>
       </div>
 

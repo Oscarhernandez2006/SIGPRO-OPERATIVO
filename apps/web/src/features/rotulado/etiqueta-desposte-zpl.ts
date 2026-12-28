@@ -1,4 +1,5 @@
 import logoUrl from '@/assets/logo-santacruz.png';
+import { getEtiquetaAjusteXmm } from '@/lib/device';
 
 export interface EtiquetaDesposteDatos {
   tienda: string;
@@ -377,20 +378,21 @@ export function generarEtiquetaDesposteZpl(datos: EtiquetaDesposteDatos, logo: s
   });
   // Otro programa que imprime en la misma Zebra puede dejarle origen (^LH), corrimiento
   // izquierdo (^LS), ancho/largo, orientación, espejo o una oscuridad relativa (^MD) que
-  // persisten entre formatos: la columna izquierda saldría cortada o a pedazos. Se
-  // restablecen en cada etiqueta. La oscuridad base (~SD), el tope (^LT) y el sensor
-  // siguen siendo los calibrados en la impresora.
+  // persisten entre formatos. Se fijan en cada etiqueta; la posición horizontal la da el
+  // ajuste calibrado en la estación (Configuración → Impresora). La oscuridad base (~SD),
+  // el tope (^LT) y el sensor siguen siendo los calibrados en la impresora.
+  const ajuste = dots(getEtiquetaAjusteXmm());
   return [
     '^XA',
     '^CI28',
-    '^LH0,0',
-    '^LS0',
+    `^LH${Math.max(0, ajuste)},0`,
+    `^LS${Math.max(0, -ajuste)}`,
     '^PON',
     '^PMN',
     '^LRN',
     '^FWN',
     '^MD0',
-    `^PW${TAMANO_ETIQUETA}`,
+    `^PW${TAMANO_ETIQUETA + Math.max(0, ajuste)}`,
     `^LL${TAMANO_ETIQUETA}`,
     ...zpl,
     // ^PQ: la impresora repite la misma etiqueta (p. ej. canastilla: una para la bolsa y otra para la canastilla).
