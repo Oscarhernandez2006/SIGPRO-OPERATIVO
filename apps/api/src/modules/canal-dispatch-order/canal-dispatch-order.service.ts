@@ -117,7 +117,7 @@ export class CanalDispatchOrderService {
   private async orden(ctx: AuthContext, id: string) {
     const dc = await this.prisma.canalDispatchOrder.findFirst({
       where: { id, plantId: ctx.plantId, deletedAt: null },
-      select: { id: true, status: true, tipo: true, clienteId: true, tiendaId: true },
+      select: { id: true, status: true, tipo: true, clienteId: true, tiendaId: true, guiaTransporteId: true },
     });
     if (!dc) throw new NotFoundException('Orden de despacho de canales no encontrada.');
     return dc;
@@ -344,7 +344,7 @@ export class CanalDispatchOrderService {
       });
       if (!punto) throw new BadRequestException('El punto de envío no es de este cliente o está inactivo.');
     }
-    if (dto.guiaTransporteId && !porTienda) {
+    if (dto.guiaTransporteId && !porTienda && dto.guiaTransporteId !== dc.guiaTransporteId) {
       const guia = await this.prisma.guiaTransporte.findFirst({
         where: { id: dto.guiaTransporteId, plantId: ctx.plantId, deletedAt: null },
         select: { id: true, numero: true, codigo: true, _count: { select: { despachos: true, remisiones: true } } },
@@ -402,7 +402,8 @@ export class CanalDispatchOrderService {
         }
         return { ok: true, guiaTransporteId: guiaIds[0], guiaTransporteIds: guiaIds, remisiones: remisionTiendas!.tiendas.length };
       }
-      const guiaId = dto.nuevaGuia ? (await crearGuia(tx, ctx, dto.nuevaGuia)).id : (dto.guiaTransporteId ?? null);
+      // Si no se elige otra, conserva la guía que ya tenía (orden reabierta y vuelta a cerrar).
+      const guiaId = dto.nuevaGuia ? (await crearGuia(tx, ctx, dto.nuevaGuia)).id : (dto.guiaTransporteId ?? dc.guiaTransporteId ?? null);
       // Solo cierra si sigue activa (evita doble cierre simultáneo).
       const { count } = await tx.canalDispatchOrder.updateMany({
         where: { id: dc.id, status: DispatchOrderStatus.activo },

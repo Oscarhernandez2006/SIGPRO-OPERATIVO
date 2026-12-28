@@ -383,22 +383,32 @@ export class GuiaTransporteService {
 
   /** Quita la guía de una orden (o de la remisión de una tienda) para asociar otra. */
   async desasociar(ctx: AuthContext, id: string, dto: DesasociarGuiaDto) {
-    await this.uno(ctx, id);
+    const g = await this.uno(ctx, id);
+    const ref = `${g.codigo ?? `GM${g.numero}`} (placa ${g.placa}, conductor ${g.conductor})`;
     if (dto.pickingId) {
-      await this.prisma.picking.updateMany({
+      const { count } = await this.prisma.picking.updateMany({
         where: { id: dto.pickingId, canalDispatchOrderId: dto.canalDispatchOrderId, guiaTransporteId: id },
         data: { guiaTransporteId: null },
       });
+      if (count) await this.anotarGuia(ctx, dto.canalDispatchOrderId, `Se quitó la guía de transporte ${ref} de una remisión por tienda.`);
     } else {
-      await this.prisma.canalDispatchOrder.updateMany({
+      const { count } = await this.prisma.canalDispatchOrder.updateMany({
         where: { id: dto.canalDispatchOrderId, plantId: ctx.plantId, guiaTransporteId: id },
         data: { guiaTransporteId: null },
       });
-      await this.prisma.picking.updateMany({
+      const r = await this.prisma.picking.updateMany({
         where: { canalDispatchOrderId: dto.canalDispatchOrderId, guiaTransporteId: id },
         data: { guiaTransporteId: null },
       });
+      if (count || r.count) await this.anotarGuia(ctx, dto.canalDispatchOrderId, `Se quitó la guía de transporte ${ref} de la orden.`);
     }
     return this.uno(ctx, id);
+  }
+
+  /** Bitácora de la orden de despacho: guarda qué guía tenía para poder consultarla después. */
+  private anotarGuia(ctx: AuthContext, ordenId: string, detalle: string) {
+    return this.prisma.ordenProduccionBitacora.create({
+      data: { servicio: 'despacho', ordenId, accion: 'guia_desasociada', detalle, userId: ctx.userId },
+    });
   }
 }
