@@ -316,24 +316,18 @@ export async function detectScale(): Promise<ScaleDetectResult | null> {
 const SCALE_PORT_KEY = 'frigo.scale.port';
 const SCALE_BAUD_KEY = 'frigo.scale.baud';
 const PRINTER_NAME_KEY = 'frigo.printer.name';
-const ETIQUETA_AJUSTE_X_KEY = 'frigo.etiqueta.ajusteXmm';
-const ETIQUETA_POR_DRIVER_KEY = 'frigo.etiqueta.porDriver';
 
 /** Parámetros fijos de la estación, guardados en un archivo del equipo por la app de escritorio. */
 export interface ConfigEstacion {
   printerName?: string;
   scalePort?: string;
   scaleBaud?: number;
-  etiquetaAjusteXmm?: number;
-  etiquetaPorDriver?: string;
 }
 
 const CLAVES: [keyof ConfigEstacion, string][] = [
   ['printerName', PRINTER_NAME_KEY],
   ['scalePort', SCALE_PORT_KEY],
   ['scaleBaud', SCALE_BAUD_KEY],
-  ['etiquetaAjusteXmm', ETIQUETA_AJUSTE_X_KEY],
-  ['etiquetaPorDriver', ETIQUETA_POR_DRIVER_KEY],
 ];
 
 function guardarEnEquipo(cambios: Partial<Record<keyof ConfigEstacion, string | number | null>>) {
@@ -400,56 +394,6 @@ export function setSavedScaleBaud(baud: number | null): void {
   try {
     if (baud) window.localStorage.setItem(SCALE_BAUD_KEY, String(baud));
     else window.localStorage.removeItem(SCALE_BAUD_KEY);
-  } catch {
-    /* almacenamiento no disponible */
-  }
-}
-
-/** Límite del ajuste horizontal de las etiquetas de rotulado, en mm a cada lado. */
-export const ETIQUETA_AJUSTE_X_MAX_MM = 10;
-
-/**
- * Ajuste horizontal de las etiquetas de rotulado en esta estación (mm; + a la derecha,
- * − a la izquierda). Se calibra una vez contra el rollo y no depende de lo que otro
- * programa le deje configurado a la impresora.
- */
-export function getEtiquetaAjusteXmm(): number {
-  try {
-    const n = Number(window.localStorage.getItem(ETIQUETA_AJUSTE_X_KEY) ?? 0);
-    return Number.isFinite(n) ? Math.max(-ETIQUETA_AJUSTE_X_MAX_MM, Math.min(ETIQUETA_AJUSTE_X_MAX_MM, n)) : 0;
-  } catch {
-    return 0;
-  }
-}
-
-export function setEtiquetaAjusteXmm(mm: number): void {
-  const valor = Math.round(Math.max(-ETIQUETA_AJUSTE_X_MAX_MM, Math.min(ETIQUETA_AJUSTE_X_MAX_MM, mm)) * 2) / 2;
-  guardarEnEquipo({ etiquetaAjusteXmm: valor || null });
-  try {
-    if (valor) window.localStorage.setItem(ETIQUETA_AJUSTE_X_KEY, String(valor));
-    else window.localStorage.removeItem(ETIQUETA_AJUSTE_X_KEY);
-  } catch {
-    /* almacenamiento no disponible */
-  }
-}
-
-/**
- * Etiquetas de rotulado por el driver de Windows (como imagen) en vez de ZPL crudo: el driver
- * aplica su velocidad, oscuridad, tipo de medio y posición, como hace FrigoAPP.
- */
-export function getEtiquetaPorDriver(): boolean {
-  try {
-    return window.localStorage.getItem(ETIQUETA_POR_DRIVER_KEY) === 'si';
-  } catch {
-    return false;
-  }
-}
-
-export function setEtiquetaPorDriver(activo: boolean): void {
-  guardarEnEquipo({ etiquetaPorDriver: activo ? 'si' : null });
-  try {
-    if (activo) window.localStorage.setItem(ETIQUETA_POR_DRIVER_KEY, 'si');
-    else window.localStorage.removeItem(ETIQUETA_POR_DRIVER_KEY);
   } catch {
     /* almacenamiento no disponible */
   }

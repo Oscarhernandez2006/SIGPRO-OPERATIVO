@@ -2,15 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
   Contrast,
   FileText,
   Gauge,
   ListX,
   LoaderCircle,
   Lock,
-  MoveHorizontal,
   Power,
   Printer,
   Radar,
@@ -31,21 +28,15 @@ import {
   cancelPrinterJobs,
   detectScale,
   esPuertoBloqueado,
-  ETIQUETA_AJUSTE_X_MAX_MM,
-  getEtiquetaAjusteXmm,
-  getEtiquetaPorDriver,
   getPrinterStatus,
   getSavedPrinterName,
   getSavedScaleBaud,
   getSavedScalePort,
-  impresionPorDriverDisponible,
   isDesktop,
   listPrinters,
   listScalePorts,
   printRaw,
   readScale,
-  setEtiquetaAjusteXmm,
-  setEtiquetaPorDriver,
   setSavedPrinterName,
   setSavedScaleBaud,
   setSavedScalePort,
@@ -160,20 +151,7 @@ export function ImpresoraCard({ estacion }: { estacion: string }) {
   const [ocupado, setOcupado] = useState<string | null>(null);
   const [res, setRes] = useState<Resultado>(null);
   const [oscuridad, setOscuridad] = useState(15);
-  const [ajusteX, setAjusteX] = useState(getEtiquetaAjusteXmm());
-  const [porDriver, setPorDriver] = useState(getEtiquetaPorDriver());
   const [confirmarFabrica, setConfirmarFabrica] = useState(false);
-
-  function moverEtiqueta(mm: number) {
-    setEtiquetaAjusteXmm(mm);
-    setAjusteX(getEtiquetaAjusteXmm());
-  }
-
-  function cambiarPorDriver(activo: boolean) {
-    setEtiquetaPorDriver(activo);
-    setPorDriver(activo);
-    setRes({ ok: true, texto: activo ? 'Las etiquetas de rotulado de esta estación se imprimirán por el driver de Windows, como FrigoAPP.' : 'Las etiquetas de rotulado vuelven a imprimirse en ZPL directo.' });
-  }
 
   async function imprimirMuestra() {
     if (!impresora) return;
@@ -181,11 +159,7 @@ export function ImpresoraCard({ estacion }: { estacion: string }) {
     setRes(null);
     const r = await imprimirEtiquetas(impresora, generarEtiquetaDesposteZpl(ETIQUETA_MUESTRA, '')).catch((err: unknown) => ({ ok: false, error: String(err) }));
     setOcupado(null);
-    setRes(
-      r.ok
-        ? { ok: true, texto: porDriver ? 'Etiqueta de muestra enviada por el driver de Windows.' : `Etiqueta de muestra enviada con ajuste de ${ajusteX.toLocaleString('es-CO')} mm.` }
-        : { ok: false, texto: r.error === 'actualiza_app_escritorio' ? 'Esta app de escritorio no imprime por el driver: actualízala.' : `No se pudo imprimir: ${r.error ?? 'error desconocido'}` },
-    );
+    setRes(r.ok ? { ok: true, texto: 'Etiqueta de muestra enviada por el driver de Windows.' } : { ok: false, texto: `No se pudo imprimir: ${r.error ?? 'error desconocido'}` });
   }
 
   const consultarEstado = useCallback(async (nombre = impresora) => {
@@ -405,49 +379,19 @@ export function ImpresoraCard({ estacion }: { estacion: string }) {
         </p>
       </div>
 
-      {/* Posición de las etiquetas de rotulado */}
-      <div className="space-y-3 rounded-lg border border-border p-3">
-        <label className="flex items-start gap-3">
-          <input
-            type="checkbox"
-            checked={porDriver}
-            onChange={(e) => cambiarPorDriver(e.target.checked)}
-            disabled={!impresionPorDriverDisponible()}
-            className="mt-0.5 size-5 accent-primary"
-          />
-          <span>
-            <span className="block text-sm font-medium">Imprimir etiquetas de rotulado por el driver de Windows (como FrigoAPP)</span>
-            <span className="block text-xs text-muted-foreground">
-              {impresionPorDriverDisponible()
-                ? 'La velocidad, la oscuridad, el tipo de medio y la posición los pone el driver de la impresora (Preferencias de impresión de Windows), igual que con FrigoAPP. Desactívalo para volver al ZPL directo.'
-                : 'Actualiza la app de escritorio para usar esta opción.'}
-            </span>
-          </span>
-        </label>
+      {/* Etiquetas de rotulado (siempre por el driver de Windows) */}
+      <div className="rounded-lg border border-border p-3">
         <div className="flex flex-wrap items-center gap-3">
-          <MoveHorizontal className="size-4 text-muted-foreground" />
-          <span className="text-sm font-medium">Posición de las etiquetas de rotulado</span>
-          <Button size="sm" variant="outline" onClick={() => moverEtiqueta(ajusteX - 0.5)} disabled={porDriver || ajusteX <= -ETIQUETA_AJUSTE_X_MAX_MM} aria-label="Mover a la izquierda">
-            <ChevronLeft className="size-4" /> Izquierda
-          </Button>
-          <span className="min-w-24 text-center text-lg font-bold tabular-nums">
-            {ajusteX === 0 ? '0 mm' : `${Math.abs(ajusteX).toLocaleString('es-CO')} mm ${ajusteX > 0 ? '→' : '←'}`}
-          </span>
-          <Button size="sm" variant="outline" onClick={() => moverEtiqueta(ajusteX + 0.5)} disabled={porDriver || ajusteX >= ETIQUETA_AJUSTE_X_MAX_MM} aria-label="Mover a la derecha">
-            Derecha <ChevronRight className="size-4" />
-          </Button>
-          <Button size="sm" variant="ghost" onClick={() => moverEtiqueta(0)} disabled={porDriver || ajusteX === 0}>
-            Centro
-          </Button>
-          <Button size="sm" onClick={() => void imprimirMuestra()} disabled={sinImpresora || !!ocupado}>
+          <Printer className="size-4 text-muted-foreground" />
+          <span className="text-sm font-medium">Etiquetas de rotulado</span>
+          <Button size="sm" className="ml-auto" onClick={() => void imprimirMuestra()} disabled={sinImpresora || !!ocupado}>
             {ocupado === 'muestra' ? <LoaderCircle className="size-4 animate-spin" /> : <Printer className="size-4" />}
             Imprimir etiqueta de muestra
           </Button>
         </div>
-        <p className="text-xs text-muted-foreground">
-          {porDriver
-            ? 'Por el driver, la posición se ajusta en Windows: Impresoras → la Zebra → Preferencias de impresión (tamaño 60 × 60 mm, posición, velocidad y oscuridad).'
-            : 'Mueve el contenido de las etiquetas de Etiquetado Desposte y Acondicionamiento (y sus reimpresiones) en esta estación. Imprime la muestra y ajusta de a 0,5 mm hasta que el borde izquierdo y el derecho salgan completos.'}
+        <p className="mt-1 text-xs text-muted-foreground">
+          Se imprimen por el driver de Windows, como FrigoAPP: el tamaño (60 × 60 mm), la posición, la velocidad y la oscuridad
+          se ajustan en Windows → Impresoras → la Zebra → Preferencias de impresión.
         </p>
       </div>
 
