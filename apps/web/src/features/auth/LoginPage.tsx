@@ -157,7 +157,7 @@ export function LoginPage() {
           </span>
         </header>
         <div className="scrollbar-app min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
-          <div className="mx-auto max-w-7xl">
+          <div className="mx-auto max-w-6xl">
             <ParametrosEstacionPage autorizadoPor={autorizacion} />
           </div>
         </div>
