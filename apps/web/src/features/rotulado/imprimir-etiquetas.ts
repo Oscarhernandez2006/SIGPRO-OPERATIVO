@@ -1,6 +1,6 @@
 import JsBarcode from 'jsbarcode';
 import QRCode from 'qrcode';
-import { getEtiquetaPorDriver, printImages, printRaw } from '@/lib/device';
+import { impresionPorDriverDisponible, printImages, printRaw } from '@/lib/device';
 import {
   elementosEtiquetaDesposte,
   etiquetasEnZpl,
@@ -80,11 +80,12 @@ export async function etiquetaDesposteImagen(datos: EtiquetaDesposteDatos): Prom
 }
 
 /**
- * Imprime etiquetas de rotulado. En RAW manda el ZPL tal cual; si la estación imprime por el
- * driver de Windows, dibuja cada etiqueta del ZPL como imagen y la manda por el driver.
+ * Imprime etiquetas de rotulado por el driver de Windows: dibuja cada etiqueta del ZPL como imagen
+ * y el driver le aplica a la impresora su velocidad, oscuridad, tipo de medio y posición (como
+ * FrigoAPP). Solo una app de escritorio anterior, sin impresión por driver, recibe el ZPL directo.
  */
 export async function imprimirEtiquetas(impresora: string, zpl: string) {
-  if (!getEtiquetaPorDriver()) return printRaw(impresora, zpl);
+  if (!impresionPorDriverDisponible()) return printRaw(impresora, zpl);
   const etiquetas = etiquetasEnZpl(zpl);
   if (!etiquetas.length) return printRaw(impresora, zpl);
   const imagenes: string[] = [];
