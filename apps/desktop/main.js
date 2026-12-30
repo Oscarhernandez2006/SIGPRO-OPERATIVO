@@ -289,6 +289,12 @@ const DEV_URL = process.env.FRIGO_DEV_URL || 'http://localhost:5174';
 // Con la IP real los candidatos ICE conectan directo, sin STUN ni internet.
 app.commandLine.appendSwitch('disable-features', 'WebRtcHideLocalIpsWithMdns');
 
+// El servidor de la planta se resuelve por la red local sin consultar el DNS de internet, para que
+// las estaciones sigan trabajando aunque se caiga el internet (equivale a la línea del archivo hosts,
+// sin necesitar permisos de administrador).
+const SERVIDOR_LOCAL = { 'operativo.grupo-santacruz.com': '192.168.1.249' };
+app.commandLine.appendSwitch('host-resolver-rules', Object.entries(SERVIDOR_LOCAL).map(([host, ip]) => `MAP ${host} ${ip}`).join(', '));
+
 // Carpeta propia (distinta a la de PLANTA) para que ambas apps convivan en una misma estación.
 const userDataPath = path.join(app.getPath('appData'), 'SIGPRO Operativo');
 const cachePath = path.join(userDataPath, 'Cache');
